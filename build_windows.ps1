@@ -32,7 +32,7 @@ Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.png')
 Copy-Item -LiteralPath $icon -Destination (Join-Path $out 'OpenCRS.ico')
 if ((Get-FileHash -LiteralPath (Join-Path $out 'crs-logo.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Packaged logo integrity check failed' }
 @'
-OpenCRS RB19 Alpha - Windows x64 portable player
+OpenCRS RB20 Alpha - Windows x64 portable player
 
 1. Extract the entire ZIP into a writable folder.
 2. Copy your legally acquired ra2.mix, language.mix and multi.mix into assets/mix.
@@ -50,9 +50,11 @@ Type a short request and press Enter for an offline plan or report.
 Select a squad and role in the panel; F11 delegates selected combat units.
 F12 releases all and disables Staff. In stock skirmish, enable AI ally on maps with 3+ starts.
 F7 > STAFF: enable the offline council; AUTO squads receive staff assignments.
+DETAIL expands the compact report; X/F7 minimizes without revoking authority.
 Choose LIMIT 1000/3000/5000, then GRANT to authorize bounded production.
 ALLOW LOGISTICS separately allows staff-owned placements and AUTO reinforcement.
-Offline play needs no API key. See README.md for the configuration guide.
+Offline play needs no API key. For DeepSeek, set OPENCRS_LLM_PROVIDER=deepseek
+and DEEPSEEK_API_KEY before launch. See README.md for configuration.
 '@ | Set-Content -Encoding utf8 (Join-Path $out 'START-HERE.txt')
 # Keep a text marker so ZIP archives preserve the optional assets folder.
 'Place only your own legally acquired game archives here, or select the installation at startup.' | Set-Content -Encoding utf8 (Join-Path $out 'assets/mix/README.txt')

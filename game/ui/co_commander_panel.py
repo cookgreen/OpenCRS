@@ -20,6 +20,7 @@ class CoCommanderPanel:
     def __init__(self):
         self.open = False
         self.staff_view=False
+        self.staff_detail=False
         self.staff_preview=None
         self.pressed = None
         self.focused = False
@@ -27,7 +28,7 @@ class CoCommanderPanel:
         self.composition = ''
         self.replace_request=False
         self.font = get_font('arial', 14)
-        self.heading = get_font('arial', 19, bold=True)
+        self.heading = get_font('arial', 18, bold=True)
         path = match_font('microsoftyahei') or match_font('notosanscjksc')
         self.request_font = load_optional_font(path,14) or self.font
 
@@ -47,34 +48,36 @@ class CoCommanderPanel:
 
     def request_rect(self, viewport):
         rect,_=self.layout(viewport)
-        return pygame.Rect(rect.x+10,rect.y+204,max(1,rect.w-20),28)
-
+        return pygame.Rect(rect.x+10,rect.y+179,max(1,rect.w-20),27)
 
     def layout(self, viewport):
-        width = min(440, max(1, viewport.width - 20))
-        height = min(460 if self.staff_view else 400, max(1, viewport.height - 20))
-        rect = pygame.Rect(viewport.x + 10, viewport.y + 10, width, height)
+        width = min(350, max(1, viewport.width-20))
+        target_height = (418 if self.staff_detail else 250) if self.staff_view else 380
+        height = min(target_height, max(1,viewport.height-20))
+        # Dock by the existing production sidebar, leaving the central and
+        # left battlefield available. F7 or the header close button collapses.
+        rect = pygame.Rect(viewport.right-width-10,viewport.y+10,width,height)
         buttons = {}
         if self.staff_view:
-            buttons['budget_size']=pygame.Rect(rect.right-134,rect.y+7,124,25)
-            button_w=max(1,(width-30)//2)
+            buttons['toggle']=pygame.Rect(rect.right-32,rect.y+7,24,23)
+            buttons['staff_detail']=pygame.Rect(rect.right-97,rect.y+7,60,23)
+            buttons['budget_size']=pygame.Rect(rect.right-116,rect.y+34,106,22)
+            button_w=max(1,(width-26)//2)
             for i,action in enumerate(('council_toggle','council_budget','council_doctrine','council_ops','staff_refresh','staff_back')):
-                buttons[action]=pygame.Rect(rect.x+10+(i%2)*(button_w+10),
-                    rect.bottom-106+(i//2)*32,button_w,28)
+                buttons[action]=pygame.Rect(rect.x+8+(i%2)*(button_w+10),
+                    rect.bottom-91+(i//2)*28,button_w,24)
             return rect,buttons
-        buttons['staff']=pygame.Rect(rect.right-119,rect.y+7,109,25)
-        # Two columns; retain room for status, squad tabs and request input above.
-        button_h = min(27, max(1, (height-10)//5))
-        button_w = max(1, (width-30)//2)
+        buttons['staff']=pygame.Rect(rect.right-113,rect.y+7,103,25)
+        button_h=26
+        button_w=max(1,(width-30)//2)
         rows=(len(BUTTONS)+1)//2
-        for i, (action, _) in enumerate(BUTTONS):
-            buttons[action] = pygame.Rect(rect.x + 10 + (i%2)*(button_w+10),
-                rect.bottom - 10 - rows*(button_h+4) + (i//2)*(button_h+4),
-                button_w, button_h)
+        for i,(action,_) in enumerate(BUTTONS):
+            buttons[action]=pygame.Rect(rect.x+10+(i%2)*(button_w+10),
+                rect.bottom-10-rows*(button_h+4)+(i//2)*(button_h+4),button_w,button_h)
         tab_width=max(1,(width-26)//4)
         for i in range(4):
-            buttons[f'squad_{i}']=pygame.Rect(rect.x+10+i*(tab_width+2),rect.y+169,tab_width,29)
-        return rect, buttons
+            buttons[f'squad_{i}']=pygame.Rect(rect.x+10+i*(tab_width+2),rect.y+145,tab_width,27)
+        return rect,buttons
 
     def hint_rect(self, viewport):
         width=min(254,max(1,viewport.width-20))
@@ -147,7 +150,11 @@ class CoCommanderPanel:
             self.blur()
             self.staff_view=action=='staff'
             if self.staff_view:
+                self.staff_detail=False
                 self.staff_preview=controller.staff_preview()
+            return
+        if action=='staff_detail':
+            self.staff_detail=not self.staff_detail
             return
         if action=='staff_refresh':
             self.staff_preview=controller.staff_preview()
@@ -182,6 +189,7 @@ class CoCommanderPanel:
         if action == 'toggle':
             self.open = not self.open
             self.staff_view=False
+            self.staff_detail=False
             self.blur()
             return
         if action in ('local','online'):
@@ -243,29 +251,34 @@ class CoCommanderPanel:
     def _draw_staff(self,surface,rect,buttons,controller):
         staff=controller.council.summary()
         report=staff if staff['enabled'] and staff['officers'] else self.staff_preview or staff
-        x,y,w=rect.x+10,rect.y+8,max(1,rect.w-20)
-        self._text(surface,'COMMAND STAFF',x,y,max(1,w-130),(170,234,236),font=self.heading)
-        self._text(surface,('ACTIVE' if staff['enabled'] else 'OFF / ADVISORY PREVIEW')+
-                   '  |  '+report['objective']+f"  |  Cycle {staff['cycles']}",x,y+27,w,(95,210,193))
-        self._text(surface,f"Budget {staff['budget']} CR  |  Committed {staff['committed']} CR  |  Reserve {CREDIT_RESERVE}",
-                   x,y+48,w,(190,210,218))
-        for i,r in enumerate(report['officers']):
-            top=y+77+i*43
-            self._text(surface,r['officer'].upper()+'  /  '+r['priority'],x,top,w,(170,234,236))
-            self._text(surface,r['message'],x,top+17,w,(190,210,218),lines=1)
-        assigned=', '.join(f'{k}: {v}' for k,v in report['assignments'].items()) or 'No AUTO squads'
-        self._text(surface,assigned,x,y+253,w,(162,204,197),lines=2)
-        detail=staff['latest'] if staff['enabled'] else 'AUTO role rests until council is enabled.'
-        self._text(surface,detail,x,y+289,w,(162,185,196),lines=1)
+        x,y,w=rect.x+9,rect.y+8,max(1,rect.w-18)
+        self._text(surface,'COMMAND STAFF',x,y,max(1,w-90),(170,234,236),font=self.heading)
+        self._text(surface,('ACTIVE' if staff['enabled'] else 'OFF / PREVIEW')+
+                   f" | Cycle {staff['cycles']}",x,y+28,max(1,w-112),(95,210,193))
+        self._text(surface,f"Budget {staff['budget']} | Used {staff['committed']} | Reserve {CREDIT_RESERVE}",
+                   x,y+52,w,(190,210,218))
+        self._text(surface,report['objective'],x,y+70,w,(170,234,236))
         ops=controller.operations.summary()
-        self._text(surface,f"Logistics: {'ON' if ops['enabled'] else 'OFF'} | Placed {ops['placed']} | Joined {ops['reinforced']}",
-                   x,y+311,w,(170,234,236))
-        labels={'council_toggle':'DISABLE COUNCIL' if staff['enabled'] else 'ENABLE COUNCIL',
+        assigned=', '.join(f'{k[0]}:{v}' for k,v in report['assignments'].items()) or 'No AUTO squads'
+        if self.staff_detail:
+            for i,r in enumerate(report['officers']):
+                top=y+92+i*41
+                self._text(surface,r['officer'].upper()+' / '+r['priority'],x,top,w,(170,234,236))
+                self._text(surface,r['message'],x,top+16,w,(190,210,218),lines=1)
+            self._text(surface,assigned,x,y+258,w,(162,204,197),lines=1)
+            self._text(surface,staff['latest'],x,y+278,w,(162,185,196),lines=1)
+        else:
+            self._text(surface,assigned,x,y+91,w,(162,204,197),lines=1)
+            self._text(surface,staff['latest'],x,y+111,w,(162,185,196),lines=1)
+        self._text(surface,f"Logistics {'ON' if ops['enabled'] else 'OFF'} | Built {ops['placed']} | Joined {ops['reinforced']}",
+                   x,rect.bottom-111,w,(170,234,236))
+        labels={'council_toggle':'DISABLE STAFF' if staff['enabled'] else 'ENABLE STAFF',
                 'council_budget':'REVOKE BUDGET' if staff['budget'] else f"GRANT {staff['budget_limit']} CR",
-                'council_doctrine':'DOCTRINE: '+staff['doctrine'].upper(),
+                'council_doctrine':staff['doctrine'].upper(),
                 'council_ops':'STOP LOGISTICS' if ops['enabled'] else 'ALLOW LOGISTICS',
-                'staff_refresh':'AUTO UPDATE / 5S' if staff['enabled'] else 'REFRESH REPORT','staff_back':'BACK TO COMMAND'}
-        labels['budget_size']=f"LIMIT {staff['budget_limit']} CR"
+                'staff_refresh':'AUTO / 5S' if staff['enabled'] else 'REFRESH REPORT','staff_back':'COMMAND',
+                'staff_detail':'LESS' if self.staff_detail else 'DETAIL',
+                'toggle':'X','budget_size':f"LIMIT {staff['budget_limit']}"}
         for action,label in labels.items():
             self._button(surface,buttons[action],label,self.enabled(action,controller))
 
@@ -274,7 +287,7 @@ class CoCommanderPanel:
         surface.set_clip(previous.clip(viewport))
         try:
             if not self.open:
-                label = 'F7  CO-COMMANDER'
+                label = 'F7  STAFF ACTIVE' if controller.council.enabled else 'F7  CO-COMMANDER'
                 if controller.delegated:
                     label += f'  |  {len(controller.delegated)} delegated'
                 r = self.hint_rect(viewport)
@@ -295,16 +308,15 @@ class CoCommanderPanel:
             if controller.squad.role=='auto': role+=' / '+controller.council.role(controller.squad).upper()
             self._text(surface, f'{len(controller.delegated)} delegated | {controller.squad.name}: {role}',
                        x, y+26, width, (162, 185, 196))
-            self._text(surface, controller.source or ('STRATEGY: '+controller.outlook['phase'].upper() if controller.outlook else 'LOCAL / OPTIONAL LLM'), x, y+48,
+            self._text(surface, controller.source or ('STRATEGY: '+controller.outlook['phase'].upper() if controller.outlook else 'LOCAL / OPTIONAL LLM'), x, y+44,
                        width, (95, 210, 193))
             self._text(surface, controller.proposal.label if controller.proposal else controller.status,
-                       x, y+68, width, (240, 244, 246), lines=2)
+                       x, y+62, width, (240, 244, 246), lines=2)
             if controller.proposal:
-                self._text(surface, controller.reason, x, y+104, width, (190, 210, 218), lines=2)
-                self._text(surface, controller.status, x, y+139, width, (131, 186, 197), lines=1)
+                self._text(surface, controller.reason, x, y+96, width, (190, 210, 218), lines=2)
             else:
                 self._text(surface, controller.reason or 'Type a request, or use F8/F9 for a general plan.',
-                           x, y+104, width, (162, 185, 196), lines=3)
+                           x, y+96, width, (162, 185, 196), lines=2)
             for i,squad in enumerate(controller.squads):
                 r=buttons[f'squad_{i}']
                 color=(47,103,105) if i==controller.active_squad else (31,60,74)
@@ -324,9 +336,9 @@ class CoCommanderPanel:
             if ally is not None:
                 info=(f"AI ALLY  |  {ally['units']} units / {ally['buildings']} buildings"
                       + (f"  |  Support {int(ally['support_seconds'])}s" if ally['support_seconds']>0 else "  |  Ready" if ally['available'] else "  |  Lost"))
-                self._text(surface,info,x,y+238,width,(162,204,197))
+                self._text(surface,info,x,y+203,width,(162,204,197))
             else:
-                self._text(surface,'Reselect units to reclaim manual control.',x,y+238,width,(162,185,196))
+                self._text(surface,'Reselect units to reclaim manual control.',x,y+203,width,(162,185,196))
 
             mouse = pygame.mouse.get_pos()
             for action, label in BUTTONS:

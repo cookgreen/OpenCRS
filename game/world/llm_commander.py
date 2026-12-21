@@ -7,13 +7,39 @@ from game.world.advisor import NoRedirect
 
 MAX_RESPONSE = 64 * 1024
 LOOPBACK = {'localhost', '127.0.0.1', '::1'}
+DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions'
+DEEPSEEK_MODEL = 'deepseek-flash'
 
 
-def request_plan(summary, *, url=None, model=None, key=None, opener=None):
-    def setting(name, value):
-        return value if value is not None else (os.environ.get('OPENCRS_LLM_' + name)
-                                                or os.environ.get('CHRONOSTORM_LLM_' + name, ''))
-    url, model, key = setting('URL', url), setting('MODEL', model), setting('API_KEY', key)
+def _official_deepseek(url):
+    p=urlsplit(url)
+    return (p.scheme=='https' and p.hostname=='api.deepseek.com'
+            and p.port in (None,443) and p.username is None and p.password is None
+            and not p.query and not p.fragment
+            and p.path in ('/chat/completions','/v1/chat/completions'))
+
+
+def settings(url=None,model=None,key=None,provider=None):
+    def setting(name,value):
+        return value if value is not None else (os.environ.get('OPENCRS_LLM_'+name)
+            or os.environ.get('CHRONOSTORM_LLM_'+name,''))
+    provider=setting('PROVIDER',provider).strip().casefold()
+    if provider not in ('','openai-compatible','deepseek'):
+        raise ValueError('Unsupported LLM provider')
+    url=setting('URL',url)
+    if provider=='deepseek':
+        url=url or DEEPSEEK_URL
+        if not _official_deepseek(url):
+            raise ValueError('DeepSeek provider requires its official HTTPS endpoint')
+    deepseek=_official_deepseek(url)
+    model=setting('MODEL',model) if model is not None else (setting('MODEL',None) or (DEEPSEEK_MODEL if deepseek else ''))
+    # DEEPSEEK_API_KEY is never reused for a different host, even if the
+    # generic endpoint configuration is overridden.
+    key=(key if key is not None else ((os.environ.get('DEEPSEEK_API_KEY','') if deepseek else '') or setting('API_KEY',None)))
+    return url,model,key,deepseek
+
+def request_plan(summary, *, url=None, model=None, key=None, provider=None, opener=None):
+    url,model,key,deepseek=settings(url,model,key,provider)
     parsed = urlsplit(url)
     # HTTPS for external providers; cleartext only for literal loopback.
     local = parsed.hostname in LOOPBACK
@@ -32,10 +58,16 @@ def request_plan(summary, *, url=None, model=None, key=None, opener=None):
             'Return only a JSON object with keys "choice" (the exact ID) and '
             '"reason" (one short English sentence for the player). '
             'Do not output code, commands, coordinates, other IDs or additional fields. '
+            'Example JSON: {\"choice\":\"observe\",\"reason\":\"Wait for more information.\"}. '
             'No action is executed without player approval.')),
         dict(role='user', content=json.dumps(summary, ensure_ascii=True, allow_nan=False))]
-    payload = json.dumps(dict(model=model, messages=messages, max_tokens=200),
-                         ensure_ascii=True).encode('utf-8')
+    body=dict(model=model,messages=messages,max_tokens=200)
+    if deepseek:
+        # The official API enables thinking by default. Tactical advice needs
+        # a quick, bounded JSON decision rather than a reasoning transcript.
+        body.update(max_tokens=300,thinking={'type':'disabled'},
+                    response_format={'type':'json_object'})
+    payload=json.dumps(body,ensure_ascii=True).encode('utf-8')
     headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
     if key:
         headers['Authorization'] = 'Bearer ' + key

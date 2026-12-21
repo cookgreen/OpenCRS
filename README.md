@@ -41,7 +41,7 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 - Press **F7** to open the Co-Commander and enter a short English or Chinese request.
 - Request a local tactical, scouting or production plan; optionally request an LLM proposal and approve it yourself.
 - Delegate selected combat units to four squads for defense, assault, reconnaissance or reserve duties. Reselect units to reclaim control.
-- Enable **Staff** to let the offline economy, intelligence, tactics and strategy officers coordinate AUTO squads. Choose a doctrine and optionally grant a limited production budget or allow staff-owned logistics.
+- Enable **Staff** to let the offline economy, intelligence, tactics and strategy officers coordinate AUTO squads. The compact panel docks beside the sidebar; **Detail** expands the full report and F7 or X minimizes it without revoking authority. Choose a doctrine and optionally grant a limited production budget or allow staff-owned logistics.
 - Enable an independent AI ally on supported skirmish maps with at least three start positions. Allies share vision and have separate economies.
 - Normal play works offline without an API key; online requests are never automatic.
 
@@ -82,7 +82,9 @@ For optional online or locally hosted OpenAI-compatible planning, set these envi
 | `OPENCRS_LLM_MODEL` | Model identifier supported by the provider |
 | `OPENCRS_LLM_API_KEY` | API key for external providers; optional on loopback |
 
-A compatible local model server must already be running. F9 explicitly sends a limited in-game summary and your request to the configured provider; it may incur charges. Do not enter personal information or credentials in command text. Proposals are validated and require player approval; unavailable or invalid responses fall back to local planning. Delegated authority must be granted again after loading a save.
+For DeepSeek, set `OPENCRS_LLM_PROVIDER=deepseek` and `DEEPSEEK_API_KEY` in your process environment. The official HTTPS endpoint and the `deepseek-flash` model are defaults; set `OPENCRS_LLM_MODEL` to select a different supported model. Never commit keys. Developers can run one explicit test with `python -m tools.deepseek_probe --live` (key prompt is hidden).
+
+A compatible local model server must already be running for local endpoints. F9 explicitly sends a limited in-game summary and your request to the configured provider; it may incur charges. Do not enter personal information or credentials in command text. Proposals are validated and require player approval; unavailable or invalid responses fall back to local planning. Delegated authority must be granted again after loading a save.
 
 ## Current scope and roadmap
 
