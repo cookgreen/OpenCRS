@@ -11,8 +11,9 @@ from types import SimpleNamespace
 
 from game.world.combat import available_weapons, distance, hostile
 from game.world.stock_scenario import PROFILES, scout_destination
-from game.world.co_language import clean_request, recognize, preferred_production
+from game.world.co_language import clean_request, recognize, production_mentions
 from game.world.co_squads import Squad, SQUAD_NAMES, MAX_SQUAD, ROLES
+from game.world.co_strategy import StrategyMemory
 
 MAX_CONTACTS = 4
 PLAN_TTL = 30.0
@@ -77,6 +78,8 @@ class CoCommander:
         self.status = 'Select combat units, or ask for production advice.'
         self.squads = [Squad(name) for name in SQUAD_NAMES]
         self.active_squad = 0
+        self.memory=StrategyMemory()
+        self.outlook=None
         self._defense_elapsed = 0.0
         self._scout_cursor = 0
         self._job = None
@@ -156,20 +159,43 @@ class CoCommander:
                                   'Keep the selected squad in place and await orders.', 'hold'))
         options.append(Option('observe', 'Observe; no orders',
                               'Wait for a better opportunity.', 'observe'))
-        house = self.economy.player
-        # Aggregates and explicitly visible contacts only; no enemy economy,
-        # map file, player identity, hidden coordinates, or save data.
-        summary = dict(credits=house.credits, power_output=house.power_output,
-                       power_drain=house.power_drain,
-                       own_units=sum(self.world.controllable(u) for u in self.world.units),
-                       own_buildings=sum(b.health > 0 and b.owner.casefold() == self.owner.casefold()
-                                         for b in self.world.buildings),
-                       selected_combat=len(selected),
-                       visible_hostiles=len(contacts),
-                       visible_base_threats=sum(self._near_base(e) for e in contacts),
-                       squads=[dict(name=s.name, role=s.role, count=len(s.members)) for s in self.squads],
-                       choices=[dict(id=o.id, label=o.label, purpose=o.reason) for o in options])
+        summary=self._statistics(contacts)
+        summary.update(selected_combat=len(selected),
+                       squads=[dict(name=s.name,role=s.role,count=len(s.members)) for s in self.squads],
+                       choices=[dict(id=o.id,label=o.label,purpose=o.reason) for o in options])
+        self.outlook=self.memory.outlook(summary,can_scout=self.world.visibility is not None)
+        summary['strategy']=self.outlook.copy()
         return Briefing(units, tuple(_order(u) for u in units), tuple(options), summary, self.clock())
+
+    def _statistics(self,contacts):
+        house=self.economy.player
+        return dict(credits=int(house.credits),power_output=int(house.power_output),
+                    power_drain=int(house.power_drain),
+                    own_units=sum(self.world.controllable(u) for u in self.world.units),
+                    own_buildings=sum(b.health>0 and b.owner.casefold()==self.owner.casefold()
+                                      for b in self.world.buildings),
+                    visible_hostiles=len(contacts),
+                    visible_base_threats=sum(self._near_base(e) for e in contacts))
+
+    def _record_memory(self,dt):
+        if not self.memory.advance(dt):
+            return
+        contacts=self._contacts()
+        observed={id(e) for e in contacts}
+        structures={(b.grid_x,b.grid_y) for b in self.world.buildings if id(b) in observed}
+        vis=self.world.visibility
+        # Only previously remembered or actually seen structure cells.
+        seen=vis.visible if vis is not None else set(self.memory.contacts) if self.unshrouded else set()
+        data=self._statistics(contacts)
+        self.memory.record(data,seen,structures)
+        self.outlook=self.memory.outlook(data,can_scout=vis is not None)
+
+    def memory_snapshot(self):
+        return self.memory.snapshot()
+
+    def restore_memory(self,data):
+        self.memory=StrategyMemory.restore(data,self.world.map.contains)
+        self.outlook=None
 
     def _set_plan(self, briefing, option, source, reason=None):
         self.briefing = briefing
@@ -192,7 +218,7 @@ class CoCommander:
         self.source = 'BATTLE REPORT'
         self.reason = (f"Credits {data['credits']} | Power {data['power_output']}/{data['power_drain']} | "
                        f"Own units {data['own_units']}, buildings {data['own_buildings']} | "
-                       f"Visible hostiles {data['visible_hostiles']}, base threats {data['visible_base_threats']}.")
+                       f"Visible hostiles {data['visible_hostiles']}, base threats {data['visible_base_threats']}. Strategy: {data['strategy']['phase']}.")
         self.status = 'Current player-visible situation; no orders issued.'
 
     def _intent_options(self, briefing, intent, request=''):
@@ -203,9 +229,11 @@ class CoCommander:
         if intent == 'hold':
             return [o for o in briefing.options if o.action=='hold']
         if intent in ('produce','economy'):
-            preferred=preferred_production(request)
+            preferred=production_mentions(request)
+            if len(preferred)>1:
+                return []
             if preferred:
-                return [o for o in briefing.options if o.id=='queue_'+preferred]
+                return [o for o in briefing.options if o.id=='queue_'+preferred[0]]
             if intent=='economy':
                 return [o for o in briefing.options if o.id in ('queue_power','queue_refinery','queue_harvester')]
             return [o for o in briefing.options if o.action=='queue']
@@ -224,6 +252,12 @@ class CoCommander:
         if intent == 'auto':
             self._local(briefing)
             return
+        if intent=='strategy':
+            strategy=briefing.summary['strategy']
+            choices=self._intent_options(briefing,strategy['intent'])
+            option=choices[0] if choices else next(o for o in briefing.options if o.action=='observe')
+            self._set_plan(briefing,option,'Strategy: '+strategy['phase'],strategy['reason'])
+            return
         choices = self._intent_options(briefing,intent,request)
         if choices:
             self._set_plan(briefing,choices[0],'Local request')
@@ -231,7 +265,7 @@ class CoCommander:
             self.briefing = self.proposal = None
             self.source = 'LOCAL REQUEST'
             self.reason = ''
-            self.status = ('Try defend, attack, hold, produce, economy, scout or report.'
+            self.status = ('Try defend, attack, hold, produce, economy, scout, strategy or report.'
                            if intent == 'unknown' else 'No currently valid option for that request.')
 
     @property
@@ -437,7 +471,7 @@ class CoCommander:
         sent=0
         for u in ordered[:limit]:
             blocked=self.world.blocked_cells(u)|self.world.occupied_by_others(u)
-            goal=scout_destination(self.world,u,vis,set(),blocked)
+            goal=scout_destination(self.world,u,vis,set(self.memory.contacts),blocked)
             if goal is not None and u.move_to(goal,self.world.map,blocked):
                 sent+=1
         self._scout_cursor+=min(limit,len(candidates))
@@ -447,6 +481,7 @@ class CoCommander:
         if self._closed:
             return
         self.poll()
+        self._record_memory(dt)
         if not self.delegated:
             return
         live = {id(u): u for u in self.world.units}
@@ -481,6 +516,8 @@ class CoCommander:
     def reset(self):
         """A restored checkpoint carries game orders, not permissions or plans."""
         self.release_all()
+        self.memory=StrategyMemory()
+        self.outlook=None
         self.active_squad=0
         for squad in self.squads: squad.role='defense'
         self.briefing = self.proposal = None

@@ -197,7 +197,7 @@ class CoCommanderPanel:
             self._text(surface, 'CO-COMMANDER', x, y, width, (170, 234, 236), font=self.heading)
             self._text(surface, f'{len(controller.delegated)} delegated | {controller.squad.name}: {controller.squad.role.upper()}',
                        x, y+26, width, (162, 185, 196))
-            self._text(surface, controller.source or 'LOCAL / OPTIONAL LLM', x, y+48,
+            self._text(surface, controller.source or ('STRATEGY: '+controller.outlook['phase'].upper() if controller.outlook else 'LOCAL / OPTIONAL LLM'), x, y+48,
                        width, (95, 210, 193))
             self._text(surface, controller.proposal.label if controller.proposal else controller.status,
                        x, y+68, width, (240, 244, 246), lines=2)

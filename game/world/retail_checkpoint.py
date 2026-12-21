@@ -127,7 +127,7 @@ def snapshot(engine):
     buildings=[b for b in w.buildings if b.health>0]
     ids={id(a):i for i,a in enumerate(units+buildings)}
     refs=lambda table: [[list(c),ids[id(u)]] for c,u in table.items() if id(u) in ids]
-    return dict(format='chronostorm-retail',version=VERSION,identity=engine.checkpoint_identity,
+    data=dict(format='chronostorm-retail',version=VERSION,identity=engine.checkpoint_identity,
         bridge_broken=sorted(w.map.bridges.broken),
         match=dict(elapsed=s.elapsed,result=s.result,paused=s.paused),
         campaign=encode_campaign(s) if isinstance(s,CampaignSession) else None,
@@ -168,6 +168,9 @@ def snapshot(engine):
         groups={str(k):[ids[id(u)] for u in members if id(u) in ids]
                 for k,members in w.control_groups.items()},
         camera=(w.map.offset_x,w.map.offset_y),message=e.message)
+    co=getattr(engine,'co_commander',None)
+    if co is not None: data['co_memory']=co.memory_snapshot()
+    return data
 
 
 def restore(engine,data):
@@ -378,7 +381,9 @@ def restore(engine,data):
     w.shots.clear()
     engine.sidebar_ui.update(0,e)
     co=getattr(engine,'co_commander',None)
-    if co is not None: co.reset()
+    if co is not None:
+        co.reset()
+        if 'co_memory' in data: co.restore_memory(data['co_memory'])
 
 
 def save_engine(path,engine):

@@ -3,6 +3,7 @@ import re
 
 MAX_REQUEST = 240
 INTENTS = {
+    'strategy': ('strategy', 'strategic', '战略', '全局规划'),
     'report': ('report', 'status', 'briefing', '状况', '战况', '汇报', '简报', '情况'),
     'defend': ('defend', 'protect', 'guard', '防御', '防守', '保护基地', '守家'),
     'attack': ('attack', 'engage', 'assault', '进攻', '攻击', '突击'),
@@ -50,10 +51,19 @@ PRODUCTION_WORDS={
     'harvester':('harvester','harvesters','矿车','采矿车'),
 }
 
-def preferred_production(value):
+def production_mentions(value):
     text=clean_request(value).casefold()
-    found=[]
+    spans=[]
     for key,words in PRODUCTION_WORDS.items():
-        if any(re.search(r'\b'+re.escape(w)+r'\b',text) if w.isascii() else w in text for w in words):
-            found.append(key)
+        for w in words:
+            pattern=r'\b'+re.escape(w)+r'\b' if w.isascii() else re.escape(w)
+            spans.extend((m.start(),m.end(),key) for m in re.finditer(pattern,text))
+    chosen=[]
+    for start,end,key in sorted(spans,key=lambda row:(-(row[1]-row[0]),row[0])):
+        if not any(start<a_end and end>a_start for a_start,a_end,_ in chosen):
+            chosen.append((start,end,key))
+    return tuple(dict.fromkeys(k for _,_,k in sorted(chosen)))
+
+def preferred_production(value):
+    found=production_mentions(value)
     return found[0] if len(found)==1 else None
