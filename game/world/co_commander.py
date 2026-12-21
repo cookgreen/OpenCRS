@@ -12,8 +12,8 @@ from types import SimpleNamespace
 from game.world.combat import available_weapons, distance, hostile
 from game.world.stock_scenario import PROFILES
 from game.world.co_language import clean_request, recognize
+from game.world.co_squads import Squad, SQUAD_NAMES, MAX_SQUAD
 
-MAX_SQUAD = 16
 MAX_CONTACTS = 4
 PLAN_TTL = 30.0
 ONLINE_TIMEOUT = 10.0
@@ -75,7 +75,8 @@ class CoCommander:
         self.reason = ''
         self.source = ''
         self.status = 'Select combat units, or ask for production advice.'
-        self.delegated = {}
+        self.squads = [Squad(name) for name in SQUAD_NAMES]
+        self.active_squad = 0
         self._defense_elapsed = 0.0
         self._job = None
         self._closed = False
@@ -164,6 +165,7 @@ class CoCommander:
                        selected_combat=len(selected),
                        visible_hostiles=len(contacts),
                        visible_base_threats=sum(self._near_base(e) for e in contacts),
+                       squads=[dict(name=s.name, count=len(s.members)) for s in self.squads],
                        choices=[dict(id=o.id, label=o.label, purpose=o.reason) for o in options])
         return Briefing(units, tuple(_order(u) for u in units), tuple(options), summary, self.clock())
 
@@ -354,27 +356,49 @@ class CoCommander:
         self.status = 'Approved: ' + option.label
         return True
 
+    @property
+    def delegated(self):
+        return {key:u for squad in self.squads for key,u in squad.members.items()}
+
+    @property
+    def squad(self):
+        return self.squads[self.active_squad]
+
+    def select_squad(self, index):
+        if type(index) is not int or not 0<=index<len(self.squads):
+            return False
+        self.active_squad=index
+        self.status=f'{self.squad.name}: {len(self.squad.members)} delegated units.'
+        return True
+
     def delegate_selected(self):
         if self._closed:
             return False
+        # Remove manually selected units from their earlier squad before assigning.
+        self.reclaim_selected()
         units = self._selected()
-        if not units or len(set(self.delegated) | {id(u) for u in units}) > MAX_SQUAD:
-            self.status = f'Select 1-{MAX_SQUAD} combat units (maximum delegated squad).'
+        if not units or not self.squad.add(units):
+            self.status = f'Select combat units; {self.squad.name} holds at most {MAX_SQUAD}.'
             return False
         for u in units:
-            self.delegated[id(u)] = u
             u.selected = False
-        self.status = 'Delegated to local defense. Reselect units to reclaim.'
+        self.status = f'Delegated to {self.squad.name}. Reselect units to reclaim.'
         return True
 
+    def release_squad(self):
+        self.squad.members.clear()
+        self.status = f'{self.squad.name} released; existing orders remain.'
+
     def release_all(self):
-        self.delegated.clear()
+        for squad in self.squads:
+            squad.members.clear()
         self.status = 'Delegation ended; existing orders remain.'
 
     def reclaim_selected(self):
-        for key, unit in list(self.delegated.items()):
-            if unit.selected:
-                del self.delegated[key]
+        for squad in self.squads:
+            for key,unit in list(squad.members.items()):
+                if unit.selected:
+                    del squad.members[key]
 
     def update(self, dt):
         if self._closed:
@@ -384,9 +408,10 @@ class CoCommander:
             return
         live = {id(u): u for u in self.world.units}
         # Manual selection immediately revokes permission before any AI order.
-        for key, u in list(self.delegated.items()):
-            if live.get(key) is not u or not self._combat(u) or u.selected:
-                del self.delegated[key]
+        for squad in self.squads:
+            for key,u in list(squad.members.items()):
+                if live.get(key) is not u or not self._combat(u) or u.selected:
+                    del squad.members[key]
         self._defense_elapsed += max(0.0, dt)
         if self._defense_elapsed < 1.0 or not self.delegated:
             return
@@ -402,7 +427,8 @@ class CoCommander:
 
     def reset(self):
         """A restored checkpoint carries game orders, not permissions or plans."""
-        self.delegated.clear()
+        self.release_all()
+        self.active_squad=0
         self.briefing = self.proposal = None
         self.reason = self.source = ''
         self._defense_elapsed = 0.0

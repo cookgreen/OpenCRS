@@ -10,7 +10,8 @@ KEYS = {
 BUTTONS = (
     ('local', 'F8  LOCAL PLAN'), ('online', 'F9  LLM PLAN'),
     ('approve', 'F10  APPROVE'), ('delegate', 'F11  DELEGATE'),
-    ('release', 'F12  RELEASE ALL'), ('toggle', 'F7  CLOSE'),
+    ('release_squad', 'RELEASE SQUAD'), ('release', 'F12  RELEASE ALL'),
+    ('toggle', 'F7  CLOSE'),
 )
 
 
@@ -41,21 +42,25 @@ class CoCommanderPanel:
 
     def request_rect(self, viewport):
         rect,_=self.layout(viewport)
-        return pygame.Rect(rect.x+10,rect.y+168,max(1,rect.w-20),28)
+        return pygame.Rect(rect.x+10,rect.y+204,max(1,rect.w-20),28)
 
 
     def layout(self, viewport):
         width = min(440, max(1, viewport.width - 20))
-        height = min(322, max(1, viewport.height - 20))
+        height = min(400, max(1, viewport.height - 20))
         rect = pygame.Rect(viewport.x + 10, viewport.y + 10, width, height)
         buttons = {}
         # Two columns, three rows; retain room for status/plan text above.
         button_h = min(27, max(1, (height-10)//5))
         button_w = max(1, (width-30)//2)
+        rows=(len(BUTTONS)+1)//2
         for i, (action, _) in enumerate(BUTTONS):
             buttons[action] = pygame.Rect(rect.x + 10 + (i%2)*(button_w+10),
-                rect.bottom - 10 - 3*(button_h+4) + (i//2)*(button_h+4),
+                rect.bottom - 10 - rows*(button_h+4) + (i//2)*(button_h+4),
                 button_w, button_h)
+        tab_width=max(1,(width-26)//4)
+        for i in range(4):
+            buttons[f'squad_{i}']=pygame.Rect(rect.x+10+i*(tab_width+2),rect.y+169,tab_width,29)
         return rect, buttons
 
     def hint_rect(self, viewport):
@@ -119,6 +124,9 @@ class CoCommanderPanel:
     def perform_action(self, action, controller):
         if not action or not self.enabled(action, controller):
             return
+        if action.startswith('squad_'):
+            controller.select_squad(int(action[-1]))
+            return
         if action == 'toggle':
             self.open = not self.open
             self.blur()
@@ -129,13 +137,15 @@ class CoCommanderPanel:
             return
         getattr(controller, {'local':'local_plan', 'online':'online_plan',
                              'approve':'approve', 'delegate':'delegate_selected',
-                             'release':'release_all'}[action])()
+                             'release':'release_all', 'release_squad':'release_squad'}[action])()
 
     def enabled(self, action, controller):
         if action == 'approve':
             return controller.proposal is not None
         if action == 'online':
             return not controller.pending
+        if action == 'release_squad':
+            return bool(controller.squad.members)
         if action == 'release':
             return bool(controller.delegated)
         return True
@@ -194,6 +204,11 @@ class CoCommanderPanel:
             else:
                 self._text(surface, controller.reason or 'Type a request, or use F8/F9 for a general plan.',
                            x, y+104, width, (162, 185, 196), lines=3)
+            for i,squad in enumerate(controller.squads):
+                r=buttons[f'squad_{i}']
+                color=(47,103,105) if i==controller.active_squad else (31,60,74)
+                pygame.draw.rect(surface,color,r,border_radius=3)
+                self._text(surface,f'{squad.name} {len(squad.members)}',r.x+6,r.y+6,max(1,r.w-12),(233,242,245))
             r=self.request_rect(viewport)
             pygame.draw.rect(surface,(8,20,29),r,border_radius=3)
             pygame.draw.rect(surface,(95,210,193) if self.focused else (68,100,116),r,1,border_radius=3)
