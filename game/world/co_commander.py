@@ -14,6 +14,7 @@ from game.world.stock_scenario import PROFILES, scout_destination
 from game.world.co_language import clean_request, recognize, production_mentions
 from game.world.co_squads import Squad, SQUAD_NAMES, MAX_SQUAD, ROLES
 from game.world.co_strategy import StrategyMemory
+from game.world.co_operations import Operations
 from game.world.co_council import (StaffCouncil, StaffFacts, SquadReport, ProductionQuote,
                                    CREDIT_RESERVE)
 
@@ -83,6 +84,7 @@ class CoCommander:
         self.active_squad = 0
         self.memory=StrategyMemory()
         self.council=StaffCouncil()
+        self.operations=Operations()
         self.outlook=None
         self._defense_elapsed = 0.0
         self._scout_cursor = 0
@@ -174,7 +176,9 @@ class CoCommander:
         self.outlook=self.memory.outlook(summary,can_scout=self._can_scout())
         summary['strategy']=self.outlook.copy()
         if self.ally is not None: summary['ally']=self.ally_status()
-        if self.council.enabled: summary['council']=self.council.summary()
+        if self.council.enabled:
+            summary['council']=self.council.summary()
+            summary['operations']=self.operations.summary()
         return Briefing(units, tuple(_order(u) for u in units), tuple(options), summary, self.clock())
 
     def ally_status(self):
@@ -231,6 +235,7 @@ class CoCommander:
         if self._closed:
             return False
         enabled=self.council.toggle()
+        if not enabled: self.operations.revoke()
         self.status=('Council enabled. Set delegated squads to AUTO; spending disabled.'
                      if enabled else 'Council disabled and production authority revoked.')
         return enabled
@@ -240,6 +245,18 @@ class CoCommander:
             return False
         self.status=f'Council production authorization: {self.council.budget} credits.'
         return True
+
+    def cycle_budget_limit(self):
+        return not self._closed and self.council.cycle_budget_limit()
+
+    def cycle_doctrine(self):
+        if not self._closed:
+            return self.council.cycle_doctrine()
+
+    def toggle_operations(self):
+        if self._closed or not self.council.enabled:
+            return False
+        return self.operations.toggle()
 
     def _unpaid_commitments(self):
         # Normal staged retail production pays over time. Check outstanding
@@ -300,6 +317,7 @@ class CoCommander:
         if not self.economy.enqueue(fresh.target.id):
             return False
         self.council.debit(fresh.cost)
+        self.operations.track(self.economy.player.queues[fresh.target.category][-1])
         self.council.note(f'Queued {fresh.target.id}: {fresh.cost} credits; {self.council.budget} remaining.')
         return True
 
@@ -309,9 +327,18 @@ class CoCommander:
         options=self._production()
         decision=self.council.decide(self._staff_facts(self._contacts(),options))
         if decision.production:
-            option=next((o for o in options if o.id==decision.production),None)
-            if option is not None:
-                self._council_produce(option)
+            # RB19 logistics can fill independent production lanes in one
+            # council cycle. Each exact quote is revalidated separately.
+            names=(decision.reports[0].options if self.operations.enabled else
+                   (decision.production,))
+            lanes=set()
+            offered={o.id:o for o in options}
+            for name in names:
+                option=offered.get(name)
+                if option is not None and option.target.category not in lanes:
+                    if self._council_produce(option):
+                        lanes.add(option.target.category)
+                        if len(lanes)>=3: break
 
     def _set_plan(self, briefing, option, source, reason=None):
         self.briefing = briefing
@@ -576,6 +603,7 @@ class CoCommander:
         for squad in self.squads:
             squad.members.clear()
         if self.council.enabled: self.council.toggle()
+        self.operations.revoke()
         self.status = 'All delegation and council budget revoked; existing orders remain.'
 
     def reclaim_selected(self):
@@ -611,6 +639,8 @@ class CoCommander:
             return
         self.poll()
         self._record_memory(dt)
+        self.operations.collect(self)
+        self.operations.update_placement(self,dt)
         if not self.delegated and not self.council.enabled:
             return
         live = {id(u): u for u in self.world.units}
@@ -648,6 +678,8 @@ class CoCommander:
         """A restored checkpoint carries game orders, not permissions or plans."""
         self.release_all()
         self.council.reset()
+        self.operations.reset()
+        self.economy.completed_production.clear()
         self.memory=StrategyMemory()
         self.outlook=None
         self.active_squad=0

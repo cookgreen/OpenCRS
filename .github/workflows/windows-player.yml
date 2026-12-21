@@ -84,6 +84,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'RB17 Co-Commander regression failed' }
           python -m unittest discover -s tests -p "test_rb18*.py" -v
           if ($LASTEXITCODE -ne 0) { throw 'RB18 Command Staff regression failed' }
+          python -m unittest discover -s tests -p "test_rb19*.py" -v
+          if ($LASTEXITCODE -ne 0) { throw 'RB19 Operations regression failed' }
           python -m unittest discover -s tests -p test_rb121_retail_checkpoint.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Checkpoint regression failed' }
       - name: Build portable player
@@ -105,6 +107,6 @@ jobs:
       - name: Upload Windows player
         uses: actions/upload-artifact@v4
         with:
-          name: OpenCRS-RB18-Windows-x64-${{ github.run_number }}
+          name: OpenCRS-RB19-Windows-x64-${{ github.run_number }}
           path: dist/OpenCRS/
           if-no-files-found: error

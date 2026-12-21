@@ -6,9 +6,11 @@ existing controller permissions and validation. No model or thread is needed.
 """
 from dataclasses import dataclass
 from math import isfinite
+from game.world.co_operations import DOCTRINES
 
 COUNCIL_INTERVAL = 5.0
 BUDGET_GRANT = 1000
+BUDGET_LEVELS = (1000, 3000, 5000)
 CREDIT_RESERVE = 500
 MAX_LOG = 12
 
@@ -70,8 +72,13 @@ class EconomyOfficer:
             names=('queue_power',)
             priority='Restore power'
         elif facts.phase in ('Defend','Reinforce') or facts.unit_change <= -3:
-            names=('queue_tank','queue_infantry','queue_barracks','queue_factory',
-                   'queue_refinery','queue_harvester','queue_power')
+            # Avoid continuously replacing infantry while an affordable factory
+            # or income infrastructure is still missing. Immediate threats
+            # instead prioritize already available fighting units.
+            names=(('queue_tank','queue_infantry','queue_barracks','queue_factory',
+                    'queue_refinery','queue_harvester','queue_power') if facts.threats else
+                   ('queue_power','queue_barracks','queue_refinery','queue_factory',
+                    'queue_harvester','queue_tank','queue_infantry'))
             priority='Reinforce'
         else:
             names=('queue_power','queue_refinery','queue_harvester','queue_barracks',
@@ -116,7 +123,7 @@ class TacticalOfficer:
             for s in ordered:
                 if s.can_defend:
                     roles[s.name]='defense'
-        elif objective in ('Protect logistics','Reinforce'):
+        elif objective in ('Protect logistics','Reinforce','Hold position'):
             # Protect automatic troops during economy recovery/reinforcement.
             for s in ordered:
                 roles[s.name]='defense'
@@ -130,11 +137,14 @@ class TacticalOfficer:
                 guard=max(ordered,key=lambda s:(s.count,s.idle,s.name))
                 roles[guard.name]='defense'
                 ordered.remove(guard)
+            if objective=='Gather intelligence' and facts.can_scout:
+                scout=next((s for s in ordered if s.idle),None)
+                if scout is not None: roles[scout.name]='scout'
             if facts.hostiles:
                 for s in ordered:
-                    if s.can_attack:
+                    if s.can_attack and roles[s.name]=='reserve':
                         roles[s.name]='assault'
-            if facts.can_scout and objective!='Reinforce':
+            if facts.can_scout and objective!='Reinforce' and 'scout' not in roles.values():
                 scout=next((s for s in ordered if roles[s.name]=='reserve' and s.idle),None)
                 if scout is not None:
                     roles[scout.name]='scout'
@@ -143,13 +153,19 @@ class TacticalOfficer:
 
 
 class StrategyOfficer:
-    def advise(self, facts, economy, intelligence, tactics):
+    def advise(self, facts, economy, intelligence, tactics, doctrine):
         # Resolve conflicting staff priorities: visible danger beats economy,
         # then restore supply and replenish losses before seeking pressure/recon.
         if intelligence.priority=='Threat alert':
             objective='Protect base'
         elif economy.priority=='Restore power' or facts.phase=='Economy':
             objective='Protect logistics'
+        elif doctrine=='Guard':
+            objective='Hold position'
+        elif doctrine=='Recon' and facts.can_scout:
+            objective='Gather intelligence'
+        elif doctrine=='Advance' and facts.hostiles and facts.own_units>=3:
+            objective='Visible pressure'
         elif economy.priority=='Reinforce':
             objective='Reinforce'
         elif intelligence.priority=='Visible contacts':
@@ -176,6 +192,8 @@ class StaffCouncil:
 
     def reset(self):
         self.enabled=False
+        self.doctrine='Balanced'
+        self.budget_limit=BUDGET_GRANT
         self.budget=0
         self.spent=0
         self.elapsed=0.0
@@ -195,11 +213,21 @@ class StaffCouncil:
         self.note('Council enabled (no spending authority).' if self.enabled else 'Council disabled; budget revoked.')
         return self.enabled
 
+    def cycle_doctrine(self):
+        self.doctrine=DOCTRINES[(DOCTRINES.index(self.doctrine)+1)%len(DOCTRINES)]
+        self.note('Doctrine: '+self.doctrine)
+        return self.doctrine
+
+    def cycle_budget_limit(self):
+        if self.budget: return False
+        self.budget_limit=BUDGET_LEVELS[(BUDGET_LEVELS.index(self.budget_limit)+1)%len(BUDGET_LEVELS)]
+        return True
+
     def toggle_budget(self):
         if not self.enabled:
             return False
         # Revoke remaining authority or grant exactly one new budget deliberately.
-        self.budget=0 if self.budget else BUDGET_GRANT
+        self.budget=0 if self.budget else self.budget_limit
         self.note(f'Production authorization: {self.budget} credits remaining.')
         return True
 
@@ -216,7 +244,7 @@ class StaffCouncil:
         econ=self.economy.advise(facts)
         intel=self.intelligence.advise(facts)
         tactics=self.tactics.advise(facts)
-        strategy=self.strategy.advise(facts,econ,intel,tactics)
+        strategy=self.strategy.advise(facts,econ,intel,tactics,self.doctrine)
         assignments=self.tactics.allocate(facts,strategy.priority)
         quotes={q.id:q for q in facts.quotes}
         production=next((name for name in econ.options if quotes[name].cost<=self.budget),None)
@@ -246,7 +274,7 @@ class StaffCouncil:
 
     def summary(self):
         decision=self.decision
-        return dict(enabled=self.enabled,budget=self.budget,committed=self.spent,cycles=self.cycles,
+        return dict(enabled=self.enabled,doctrine=self.doctrine,budget_limit=self.budget_limit,budget=self.budget,committed=self.spent,cycles=self.cycles,
                     objective=decision.objective if decision else 'Awaiting council' if self.enabled else 'Offline',
                     officers=[dict(officer=r.officer,priority=r.priority,message=r.message) for r in decision.reports] if decision else [],
                     assignments=dict(decision.assignments) if decision else {},

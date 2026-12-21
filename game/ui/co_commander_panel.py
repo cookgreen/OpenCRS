@@ -52,14 +52,15 @@ class CoCommanderPanel:
 
     def layout(self, viewport):
         width = min(440, max(1, viewport.width - 20))
-        height = min(400, max(1, viewport.height - 20))
+        height = min(460 if self.staff_view else 400, max(1, viewport.height - 20))
         rect = pygame.Rect(viewport.x + 10, viewport.y + 10, width, height)
         buttons = {}
         if self.staff_view:
+            buttons['budget_size']=pygame.Rect(rect.right-134,rect.y+7,124,25)
             button_w=max(1,(width-30)//2)
-            for i,action in enumerate(('council_toggle','council_budget','staff_refresh','staff_back')):
+            for i,action in enumerate(('council_toggle','council_budget','council_doctrine','council_ops','staff_refresh','staff_back')):
                 buttons[action]=pygame.Rect(rect.x+10+(i%2)*(button_w+10),
-                    rect.bottom-74+(i//2)*32,button_w,28)
+                    rect.bottom-106+(i//2)*32,button_w,28)
             return rect,buttons
         buttons['staff']=pygame.Rect(rect.right-119,rect.y+7,109,25)
         # Two columns; retain room for status, squad tabs and request input above.
@@ -158,6 +159,16 @@ class CoCommanderPanel:
         if action=='council_budget':
             controller.toggle_council_budget()
             return
+        if action=='budget_size':
+            controller.cycle_budget_limit()
+            return
+        if action=='council_doctrine':
+            controller.cycle_doctrine()
+            self.staff_preview=controller.staff_preview()
+            return
+        if action=='council_ops':
+            controller.toggle_operations()
+            return
         if action=='release':
             controller.release_all()
             if self.staff_view: self.staff_preview=controller.staff_preview()
@@ -182,7 +193,9 @@ class CoCommanderPanel:
                              'release':'release_all', 'release_squad':'release_squad'}[action])()
 
     def enabled(self, action, controller):
-        if action=='council_budget':
+        if action=='budget_size':
+            return controller.council.budget==0
+        if action in ('council_budget','council_ops'):
             return controller.council.enabled
         if action=='staff_refresh':
             return not controller.council.enabled
@@ -231,7 +244,7 @@ class CoCommanderPanel:
         staff=controller.council.summary()
         report=staff if staff['enabled'] and staff['officers'] else self.staff_preview or staff
         x,y,w=rect.x+10,rect.y+8,max(1,rect.w-20)
-        self._text(surface,'COMMAND STAFF',x,y,w,(170,234,236),font=self.heading)
+        self._text(surface,'COMMAND STAFF',x,y,max(1,w-130),(170,234,236),font=self.heading)
         self._text(surface,('ACTIVE' if staff['enabled'] else 'OFF / ADVISORY PREVIEW')+
                    '  |  '+report['objective']+f"  |  Cycle {staff['cycles']}",x,y+27,w,(95,210,193))
         self._text(surface,f"Budget {staff['budget']} CR  |  Committed {staff['committed']} CR  |  Reserve {CREDIT_RESERVE}",
@@ -244,9 +257,15 @@ class CoCommanderPanel:
         self._text(surface,assigned,x,y+253,w,(162,204,197),lines=2)
         detail=staff['latest'] if staff['enabled'] else 'AUTO role rests until council is enabled.'
         self._text(surface,detail,x,y+289,w,(162,185,196),lines=1)
+        ops=controller.operations.summary()
+        self._text(surface,f"Logistics: {'ON' if ops['enabled'] else 'OFF'} | Placed {ops['placed']} | Joined {ops['reinforced']}",
+                   x,y+311,w,(170,234,236))
         labels={'council_toggle':'DISABLE COUNCIL' if staff['enabled'] else 'ENABLE COUNCIL',
-                'council_budget':'REVOKE BUDGET' if staff['budget'] else f'GRANT {BUDGET_GRANT} CR',
+                'council_budget':'REVOKE BUDGET' if staff['budget'] else f"GRANT {staff['budget_limit']} CR",
+                'council_doctrine':'DOCTRINE: '+staff['doctrine'].upper(),
+                'council_ops':'STOP LOGISTICS' if ops['enabled'] else 'ALLOW LOGISTICS',
                 'staff_refresh':'AUTO UPDATE / 5S' if staff['enabled'] else 'REFRESH REPORT','staff_back':'BACK TO COMMAND'}
+        labels['budget_size']=f"LIMIT {staff['budget_limit']} CR"
         for action,label in labels.items():
             self._button(surface,buttons[action],label,self.enabled(action,controller))
 

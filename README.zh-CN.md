@@ -7,7 +7,7 @@
 **独立开源 RTS 引擎 · 原版资源兼容 · 面向未来的 Mod 创作**
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Alpha](https://img.shields.io/badge/development-RB18%20Alpha-BF573D)](docs/rb18-command-staff.md)
+[![Alpha](https://img.shields.io/badge/development-RB19%20Alpha-BF573D)](docs/rb19-operations-lab.md)
 [![CI](https://github.com/cookgreen/OpenCRS/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/OpenCRS/actions)
 
 [Windows 试玩版](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) · [快速试玩](#快速试玩) · [开发视频](https://www.youtube.com/@ckgndodocat) · [反馈问题](https://github.com/cookgreen/OpenCRS/issues/new) · [English](README.md)
@@ -23,6 +23,14 @@
 OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持玩家自行准备的部分原版游戏资源，面向自定义任务、MOD 和原创 RTS 开发。它不是原版 EXE 补丁或原版游戏的再发行。
 
 **现在已经可以加载原版 RA2 地图，建设基地、采矿、生产部队、与 AI 交战、保存与恢复游戏，并进入胜负结算。** 当前仍为 Windows Alpha，欢迎试玩和反馈。
+
+## RB19 — 作战方针、后勤与综合实战模拟
+
+- 四种方针：均衡、防守、进攻、侦察；可见威胁及经济保障仍优先。
+- 可选 1,000/3,000/5,000 信用点授权，独立生产队列、仅针对参谋部自身项目的自动建筑放置与战斗单位补员。
+- 可复现的四方 Battle Lab 使用真实引擎类和旧原型美术，记录实际观战、玩家战争迷雾及指挥数据。最终模拟在 80.9 秒自然战败，无渲染重复测试数据完全一致。
+
+[RB19 操作、技术范围与实测结果](docs/rb19-operations-lab.md)。
 
 ## RB18 — 自主多智能体指挥系统
 
@@ -74,7 +82,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 
 ## 快速试玩
 
-从 [Windows 构建页面](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS Windows x64 便携试玩包（RB18 功能需 RB18 构建）（下载 Actions 附件可能需要登录 GitHub）。
+从 [Windows 构建页面](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS Windows x64 便携试玩包（RB19 功能需 RB19 构建）（下载 Actions 附件可能需要登录 GitHub）。
 
 **第一步：** 完整解压试玩包，不要移动或删除其中的文件夹。
 
@@ -95,13 +103,13 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 | 暂停 | 遭遇战中 Esc / P |
 | 保存 | F5；从主菜单 Load Game 恢复 |
 | 调试信息 | F3 |
-| 副指挥官（RB18） | F7 打开；F8 本地、F9 LLM、F10 确认、F11 授权、F12 收回 |
+| 副指挥官（RB19） | F7 打开；F8 本地、F9 LLM、F10 确认、F11 授权、F12 收回 |
 
 若启动失败，请检查 EXE 旁的 `OpenCRS-error.log`。请保留 `ordered_native.dll`、`_internal`、`data` 等文件与目录。
 
 ## 当前限制
 
-当前开发里程碑为 RB18，不是原版完全兼容版本。97 个地图目录记录并不等于全部可玩，部分资源依赖仍有缺失。步兵子单元格、工程师交互、海空军、原版 AI 与战役操作码、精确 VXL/VPL 渲染、完整断桥修桥机制、YR 兼容性及 Mod 支持仍需完善。30 分钟真实时间压力测试和人工完整对局尚未完成验收。
+当前开发里程碑为 RB19，不是原版完全兼容版本。97 个地图目录记录并不等于全部可玩，部分资源依赖仍有缺失。步兵子单元格、工程师交互、海空军、原版 AI 与战役操作码、精确 VXL/VPL 渲染、完整断桥修桥机制、YR 兼容性及 Mod 支持仍需完善。30 分钟真实时间压力测试和人工完整对局尚未完成验收。
 
 ## 参与开发
 

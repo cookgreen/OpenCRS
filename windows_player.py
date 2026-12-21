@@ -108,16 +108,21 @@ def self_test():
             assert len(co.council.summary()['officers'])==4
             assert co.council.budget==0
             panel.draw(surface,surface.get_rect(),co)
+            panel.perform_action('budget_size',co)
             panel.perform_action('council_budget',co)
-            assert co.council.budget==1000
+            assert co.council.budget==3000
+            panel.perform_action('council_ops',co)
+            assert co.operations.enabled
+            panel.perform_action('council_doctrine',co)
+            assert co.council.doctrine=='Guard'
             co.release_all()
-            assert not co.council.enabled and co.council.budget==0
+            assert not co.council.enabled and co.council.budget==0 and not co.operations.enabled
             assert callable(request_plan)
         finally:
             co.close()
     finally:
         pygame.quit()
-    print("OpenCRS packaged runtime, font crash regression and RB18 offline staff passed.")
+    print("OpenCRS packaged runtime, font crash regression and RB19 offline operations passed.")
 
 def run():
     os.chdir(ROOT)
