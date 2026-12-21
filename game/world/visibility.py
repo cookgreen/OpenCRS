@@ -48,8 +48,16 @@ class Visibility:
                 # on every subpixel step up a slope.
                 height=round(world.map.unit_height(e))
             return (x,y,max(1,min(20,getattr(e,'sight',radius))),bool(getattr(e,'detector',False)),round(height,2))
+        # Shared vision is opt-in for cooperative skirmishes only.
+        # Compute from actual team sources, never by feeding old unioned masks
+        # back into the cache (which could retain stale visibility).
+        owners={self.owner}
+        if getattr(world,'shared_vision',False):
+            for a,b in world.allies:
+                if a==self.owner: owners.add(b)
+                elif b==self.owner: owners.add(a)
         sources=tuple(sorted(source(e) for e in world.units+world.buildings
-                             if e.health>0 and e.owner.casefold()==self.owner))
+                             if e.health>0 and e.owner.casefold() in owners))
         if self._map is not world.map or previous_owner!=self.owner:
             self._map=world.map
             self._source_cache.clear()

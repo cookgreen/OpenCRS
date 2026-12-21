@@ -64,6 +64,7 @@ def seed_side(world, factory, create_unit, specs, owner, near, ore=()):
 
 
 MAX_CONTACTS=256
+SUPPORT_DURATION=20.0
 
 def refresh_contacts(previous, visible, observed):
     """Remember only observed hostile structures; clear when their cell is seen empty."""
@@ -86,12 +87,14 @@ def scout_destination(world, unit, visibility, contacts, blocked):
 
 class StockAI:
     """Use stock IDs and House economics; no injected credits."""
-    def __init__(self,economy,owner,attack_size=5):
+    def __init__(self,economy,owner,attack_size=5,*,support_owner=None):
         self.economy=economy
         self.world=economy.world
         self.house=economy.house(owner,PROFILES[faction_of(owner)]['country'])
         self.profile=PROFILES[faction_of(owner)]
         self.attack_size=attack_size
+        self.support_owner=support_owner
+        self.support_remaining=0.0
         self.elapsed=0
         self.raiding=False
         self.scout_cursor=0
@@ -108,8 +111,48 @@ class StockAI:
                 except (ValueError,FileNotFoundError) as exc:
                     print(f'RB09 team AI disabled: {exc}')
 
+    def can_support(self):
+        if not self.support_owner:
+            return False
+        a,b=self.house.name.casefold(),self.support_owner.casefold()
+        w=self.world
+        return ((a,b) in w.allies or (b,a) in w.allies) and any(
+            e.health>0 and e.owner.casefold()==a for e in w.units+w.buildings)
+
+    def request_support(self):
+        """Player may request a temporary independent defensive posture."""
+        if not self.can_support():
+            return False
+        self.support_remaining=SUPPORT_DURATION
+        return True
+
+    def _support_bases(self):
+        if not self.can_support():
+            return []
+        return [b for b in self.world.buildings if b.health>0 and
+                b.owner.casefold()==self.support_owner.casefold()]
+
+    def _send_guards(self,units,bases):
+        if not bases:
+            return
+        w=self.world
+        reservations={u.goal for u in w.units if u.goal is not None}
+        candidates=[u for u in units if u.attack_target is None and u.capture_target is None and
+                    not u.movement.path and u.goal is None and
+                    min(distance(u,b) for b in bases)>6]
+        for u in candidates[:2]:
+            b=min(bases,key=lambda b:distance(u,b))
+            near=(b.grid_x,b.grid_y)
+            blocked=w.blocked_cells(u)|w.occupied_by_others(u)
+            for i,c in enumerate(free_origins(w,u.movement.footprint,near,6,self.economy.ore)):
+                if i>=6: break
+                if c not in reservations and u.move_to(c,w.map,blocked):
+                    reservations.add(c)
+                    break
+
     def update(self,dt):
         if not isfinite(dt) or dt<0: return
+        self.support_remaining=max(0.0,self.support_remaining-dt)
         self.elapsed+=dt
         if self.elapsed<1: return
         ticks=int(self.elapsed)
@@ -147,15 +190,20 @@ class StockAI:
                       if b in enemies}
             self.contacts=refresh_contacts(self.contacts,view.visible,observed)
         threats=[v for v in enemies if any(distance(v,b)<6 for b in h.buildings)]
+        support_bases=self._support_bases()
+        partner_threats=[v for v in enemies if any(distance(v,b)<6 for b in support_bases)]
+        support_active=self.support_remaining>0 and bool(support_bases)
         scouts=[]
         for u in fighters:
-            targets=[v for v in (threats or (enemies if self.raiding else [])) if available_weapons(u,v)]
+            targets=[v for v in (threats or partner_threats or (enemies if self.raiding and not support_active else [])) if available_weapons(u,v)]
             if targets:
                 target=min(targets,key=lambda v:distance(u,v))
                 if u.attack_target is not target:
                     u.attack_target=target;u.stop();u.chase_retry=0
-            elif self.raiding and not u.movement.path and intel:
+            elif self.raiding and not support_active and not u.movement.path and intel:
                 scouts.append(u)
+        if support_active and not threats and not partner_threats:
+            self._send_guards(fighters,support_bases)
         # Schedule at most two exploration searches per AI tick, round robin.
         if scouts:
             offset=self.scout_cursor%len(scouts)

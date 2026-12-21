@@ -127,7 +127,7 @@ def snapshot(engine):
     buildings=[b for b in w.buildings if b.health>0]
     ids={id(a):i for i,a in enumerate(units+buildings)}
     refs=lambda table: [[list(c),ids[id(u)]] for c,u in table.items() if id(u) in ids]
-    return dict(format='chronostorm-retail',version=VERSION,identity=engine.checkpoint_identity,
+    data=dict(format='chronostorm-retail',version=VERSION,identity=engine.checkpoint_identity,
         bridge_broken=sorted(w.map.bridges.broken),
         match=dict(elapsed=s.elapsed,result=s.result,paused=s.paused),
         campaign=encode_campaign(s) if isinstance(s,CampaignSession) else None,
@@ -155,7 +155,8 @@ def snapshot(engine):
                         'normal' if last is track else 'damaged' if last is not None and last is track.damaged else None
                         for last,track in zip(b._last_tracks,b.animation_layers)]) for b in buildings],
         ore=[[x,y,n] for (x,y),n in sorted(e.ore.items())],
-        ai=[dict(owner=a.house.name,elapsed=a.elapsed,raiding=a.raiding,scout=a.scout_cursor,contacts=sorted(a.contacts))
+        ai=[dict(owner=a.house.name,elapsed=a.elapsed,raiding=a.raiding,scout=a.scout_cursor,contacts=sorted(a.contacts),
+                 **({'support_remaining':a.support_remaining} if getattr(a,'support_owner',None) else {}))
             for a in engine.ai],
         transport=dict(docks=refs(e.transport.reservations),ore=refs(e.transport.ore_reservations)),
         pending=[ids[id(b)] for _,b in e.pending_harvesters.values() if id(b) in ids],
@@ -168,6 +169,9 @@ def snapshot(engine):
         groups={str(k):[ids[id(u)] for u in members if id(u) in ids]
                 for k,members in w.control_groups.items()},
         camera=(w.map.offset_x,w.map.offset_y),message=e.message)
+    co=getattr(engine,'co_commander',None)
+    if co is not None: data['co_memory']=co.memory_snapshot()
+    return data
 
 
 def restore(engine,data):
@@ -328,6 +332,10 @@ def restore(engine,data):
         require(len(contacts)<=256,'Too many AI contacts')
         a.contacts={cell(c) for c in contacts}
         require(len(a.contacts)==len(contacts),'Duplicate AI contacts')
+        from game.world.stock_scenario import SUPPORT_DURATION
+        remaining=number(row.get('support_remaining',0),0,SUPPORT_DURATION)
+        require(not remaining or getattr(a,'support_owner',None),'Support on non-allied AI')
+        a.support_remaining=remaining
     def reservations(rows):
         result={}
         for c,i in rows:
@@ -377,6 +385,10 @@ def restore(engine,data):
     e.cancel_action()
     w.shots.clear()
     engine.sidebar_ui.update(0,e)
+    co=getattr(engine,'co_commander',None)
+    if co is not None:
+        co.reset()
+        if 'co_memory' in data: co.restore_memory(data['co_memory'])
 
 
 def save_engine(path,engine):

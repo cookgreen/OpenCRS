@@ -1,4 +1,5 @@
 """Adapter between the pure economy and the world/asset factories."""
+from collections import deque
 from game.world.economy import House, can_place, footprint, mine
 from game.world.formation import occupied_cells
 
@@ -19,6 +20,7 @@ class BaseController:
         self.repairs = {}
         self.transport = None
         self.pending_harvesters = {}
+        self.completed_production = deque(maxlen=32)
         self.harvester_retry = 0.0
         self.stock_options = False
         self.registry = None
@@ -341,7 +343,11 @@ class BaseController:
                     if rally and rally[0] is b and getattr(unit,'kind','')!='HARVESTER':
                         unit.move_to(rally[1],self.world.map,
                                      self.world.blocked_cells(unit)|self.world.occupied_by_others(unit))
-                    if house is self.player: self.message='Produced: '+spec.id
+                    if house is self.player:
+                        self.message='Produced: '+spec.id
+                        q=house.queues.get(spec.category)
+                        if q and q[0].spec is spec and q[0].progress>=1:
+                            self.completed_production.append((q[0],unit))
                     return True
             except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
                 if house is self.player: self.message='Spawn failed: '+str(exc)

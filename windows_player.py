@@ -83,9 +83,46 @@ def self_test():
                 assert Button("test", 0, 0, 100, 30).font is not None
                 assert Label("test", 0, 0, 100, 30, "Text", "left", 16).font is not None
                 assert font_manager._system_fonts_failed
+        # RB17 must work offline in the frozen runtime without retail assets.
+        from game.skirmish_demo import create_match
+        from game.world.co_commander import CoCommander
+        from game.ui.co_commander_panel import CoCommanderPanel
+        from game.world.llm_commander import request_plan
+        _,economy=create_match()
+        co=CoCommander(economy,unshrouded=True)
+        try:
+            co.local_plan('build power plant')
+            assert co.proposal.id=='queue_power'
+            assert co.select_squad(2) and co.set_role('scout')
+            co.update(5)
+            assert co.memory_snapshot()['samples']
+            from game.world.stock_setup import StockSetup,assign_starts
+            assert len(assign_starts({0:(0,0),1:(8,0),2:(16,0)},StockSetup(ally=True)))==3
+            panel=CoCommanderPanel()
+            panel.open=True
+            surface=pygame.Surface((850,700))
+            panel.draw(surface,surface.get_rect(),co)
+            panel.perform_action('staff',co)
+            panel.perform_action('council_toggle',co)
+            co.update(5)
+            assert len(co.council.summary()['officers'])==4
+            assert co.council.budget==0
+            panel.draw(surface,surface.get_rect(),co)
+            panel.perform_action('budget_size',co)
+            panel.perform_action('council_budget',co)
+            assert co.council.budget==3000
+            panel.perform_action('council_ops',co)
+            assert co.operations.enabled
+            panel.perform_action('council_doctrine',co)
+            assert co.council.doctrine=='Guard'
+            co.release_all()
+            assert not co.council.enabled and co.council.budget==0 and not co.operations.enabled
+            assert callable(request_plan)
+        finally:
+            co.close()
     finally:
         pygame.quit()
-    print("OpenCRS packaged runtime and font crash regression passed.")
+    print("OpenCRS packaged runtime, font crash regression and RB19 offline operations passed.")
 
 def run():
     os.chdir(ROOT)

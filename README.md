@@ -9,7 +9,7 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-2.5%2B-408A48)](https://www.pygame.org/)
-[![Development](https://img.shields.io/badge/development-RB16%20Alpha-BF573D)](docs/rb15-rb16.md)
+[![Development](https://img.shields.io/badge/development-RB19%20Alpha-BF573D)](docs/rb19-operations-lab.md)
 [![CI](https://github.com/cookgreen/OpenCRS/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/OpenCRS/actions)
 
 [**Windows player builds**](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) · [**Playtest guide**](#quick-start) · [**Development videos**](https://www.youtube.com/@ckgndodocat) · [**Report a bug**](https://github.com/cookgreen/OpenCRS/issues/new) · [简体中文](README.zh-CN.md)
@@ -25,6 +25,35 @@
 OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with support for selected locally supplied Red Alert 2 resources. It is designed as an extensible platform for custom scenarios, mods and original RTS games. Further resource and gameplay compatibility remains a development goal.
 
 **You can already load a real RA2 map, build a base, harvest ore, produce units, fight an AI opponent, save your progress and reach a victory or defeat screen.** The Windows Alpha is intended for playtesters and contributors, not as a drop-in replacement for the original game.
+
+## RB19 — Operations, Logistics & Battle Lab
+
+- Four selectable doctrines: Balanced, Guard, Advance and Recon; current threats and logistics retain priority.
+- Explicit 1,000/3,000/5,000-credit grants, optional staff-only building placement and combat reinforcement, independent production lanes under the same bounded authority.
+- Reproducible four-house Battle Lab using real engine classes and existing prototype art; records actual observer frames, player fog and decision telemetry. Final test reached a natural team defeat at 80.9 simulated seconds; exact no-render repeat.
+
+[RB19 play guide, technical scope and measured simulation](docs/rb19-operations-lab.md).
+
+## RB18 — Autonomous Multi-Agent Commander
+
+- Four local officer modules (economy, intelligence, tactics, strategy) analyze player-visible facts and coordinate every five simulated seconds.
+- F7 → **Staff** enables the command staff; only explicitly delegated AUTO squads are reassigned. Fixed roles and manual orders take precedence.
+- Optional separate 1,000-credit production authorization, with a 500-credit reserve check, exact normal queue validation and no automatic building placement.
+- Staff review and decisions work completely offline. The optional LLM remains an explicitly requested, player-approved adviser.
+- Staff authority is reset on load; existing jobs and orders retain normal checkpoint behavior.
+
+[RB18 player guide and technical scope](docs/rb18-command-staff.md).
+
+## RB17.5 — Co-Commander & LLM
+
+- Open the Co-Commander panel with F7 and type a short English or Chinese request for a report or plan.
+- Approve validated tactical, scouting or production proposals from the local planner or an optional LLM.
+- Delegate up to 64 selected combat units to four squads with defense, assault, scout or reserve roles; reselect to reclaim control.
+- Strategic memory tracks observed threats and trends and suggests next steps.
+- Enable an independent AI ally in stock skirmishes with at least three starts; cooperate using shared vision, separate economies and approved support requests.
+- No API key or automatic online requests for normal play.
+
+[RB17.5 controls, model configuration, and validation scope](docs/rb17-co-commander.md).
 
 ## RB15 & RB16 — faster rendering and more persistent battles
 
@@ -57,7 +86,7 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 
 ## Quick start
 
-Download the latest successful **OpenCRS-RB16-Windows-x64** portable player from the [Windows build page](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
+Download the latest successful **OpenCRS Windows x64** portable player (RB19 features require an RB19 build) from the [Windows build page](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
 
 **Step 1 — Extract** the full archive to a writable folder. Keep the included files and directories together.
 
@@ -78,12 +107,13 @@ Select **Skirmish**, choose a map, faction and AI difficulty, and start a battle
 | Pause | Esc / P in a stock skirmish |
 | Save | F5; restore from Load Game in the main menu |
 | Debug information | F3 |
+| Co-Commander (RB19) | F7; F8 local, F9 LLM, F10 approve, F11 delegate, F12 release |
 
 If startup fails, look for `OpenCRS-error.log` beside the executable and include the error text in a bug report. Keep `ordered_native.dll`, `_internal` and `data` in the same extracted directory.
 
 ## Current scope and roadmap
 
-RB14-V.72 is the current development milestone. Earlier RB13 acceptance results remain historical. Our goal is a usable, extensible engine rather than a checklist of features.
+RB19 is the current development milestone. Earlier RB13 acceptance results remain historical. Our goal is a usable, extensible engine rather than a checklist of features.
 
 | Area | Status |
 | --- | --- |

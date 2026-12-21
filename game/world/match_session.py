@@ -11,6 +11,7 @@ class MatchSession:
     result: str = 'playing'
     paused: bool = False
     exit_action: str | None = None
+    allied_houses: tuple = ()
 
     @property
     def active(self):
@@ -23,7 +24,7 @@ class MatchSession:
     def advance(self, world, dt):
         if self.active:
             self.elapsed += max(0.0, dt)
-            self.result = elimination(world, self.player, self.opponents)
+            self.result = elimination(world, self.player, self.opponents,self.allied_houses)
         return self.result
 
     def choices(self):
@@ -49,7 +50,7 @@ class MatchSession:
 
     def scoreboard(self, world, economy):
         rows = []
-        for owner in (self.player,) + self.opponents:
+        for owner in (self.player,) + self.allied_houses + self.opponents:
             key = owner.casefold()
             units = sum(u.owner.casefold() == key and u.health > 0 for u in world.units)
             buildings = sum(b.owner.casefold() == key and b.health > 0 for b in world.buildings)

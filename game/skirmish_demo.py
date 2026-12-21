@@ -98,10 +98,15 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
     large = get_font('arial',48,bold=True)
     world,economy = create_match(settings)
     ai = SkirmishAI(economy,'Computer',settings.attack_size)
+    from game.world.co_commander import CoCommander
+    from game.ui.co_commander_panel import CoCommanderPanel
+    co = CoCommander(economy,unshrouded=not settings.extended)
+    co_panel = CoCommanderPanel()
     result = 'playing'
     drag = None
     additive = False
     panel = pygame.Rect(1100,0,180,800)
+    viewport = pygame.Rect(0,0,panel.left,screen.get_height())
     options = [('Power', 'POWER'),('Barracks','BARRACKS'),('Refinery','REFINERY'),
                ('Infantry','RIFLE'),('Place','place'),('Cancel building','cancel_build'),
                ('Cancel infantry','cancel_unit'),('Vehicle factory','FACTORY'),('Tank','TANK'),('Harvester','HARVESTER'),('Cancel vehicle','cancel_vehicle'),('Radar','RADAR')]
@@ -122,6 +127,16 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
         dt = min(.25,clock.tick(60)/1000)
         mouse = pygame.mouse.get_pos()
         for event in pygame.event.get():
+            co.reclaim_selected()
+            if event.type==pygame.WINDOWFOCUSLOST:
+                co_panel.cancel_pointer(); co_panel.blur()
+            if result=='playing':
+                consumed, action=co_panel.event(event,viewport)
+                if consumed:
+                    if event.type in (pygame.MOUSEBUTTONDOWN,pygame.MOUSEBUTTONUP):
+                        drag=None
+                    co_panel.perform_action(action,co)
+                    continue
             if event.type == pygame.QUIT or (event.type==pygame.KEYDOWN and event.key==pygame.K_ESCAPE):
                 running=False
             elif event.type==pygame.KEYDOWN and event.key==pygame.K_F5 and result=='playing':
@@ -133,6 +148,10 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
             elif event.type==pygame.KEYDOWN and event.key==pygame.K_F9:
                 try:
                     world,economy,ai,settings=restore(load(save_path),create_match,SkirmishAI)
+                    co.close()
+                    co=CoCommander(economy,unshrouded=not settings.extended)
+                    co_panel.open=False
+                    co_panel.cancel_pointer(); co_panel.blur()
                     result=match_result(world,'Player','Computer')
                     economy.message='Checkpoint loaded'
                     drag=None
@@ -142,6 +161,10 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
             elif event.type==pygame.KEYDOWN and event.key==pygame.K_r and result!='playing':
                 world,economy=create_match(settings)
                 ai=SkirmishAI(economy,'Computer',settings.attack_size)
+                co.close()
+                co=CoCommander(economy,unshrouded=not settings.extended)
+                co_panel.open=False
+                co_panel.cancel_pointer(); co_panel.blur()
                 result='playing'
                 drag=None
                 accumulator=0.0
@@ -189,10 +212,11 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
         if result=='playing':
             accumulator += dt
             while accumulator>=.05:
-                world.update(mouse,panel.collidepoint(mouse),.05)
+                world.update(mouse,panel.collidepoint(mouse) or co_panel.contains(mouse,viewport),.05)
                 economy.update(.05)
                 ai.update(.05)
                 result=match_result(world,'Player','Computer')
+                if result=='playing': co.update(.05)
                 accumulator-=.05
                 if result!='playing':
                     drag=None
@@ -211,7 +235,7 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
             label(b.build_spec.id,(int(sx)-20,int(sy)-42),
                   (75,180,255) if b.owner=='Player' else (245,95,95))
         spec=economy.player.ready_building()
-        if economy.placing and spec and not panel.collidepoint(mouse):
+        if economy.placing and spec and not panel.collidepoint(mouse) and not co_panel.contains(mouse,viewport):
             cell=world.map.screen_to_grid(*mouse)
             color=(60,230,90) if economy.valid_placement(cell) else (240,70,70)
             if world.map.contains(cell):
@@ -252,7 +276,8 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
             pygame.draw.rect(screen,(13,19,17),radar)
             label('Radar offline',(1118,680))
         label(economy.message,(12,760))
-        label('Left drag: select | Right click: move/attack | F5 save | F9 load | Esc quit',(12,12))
+        label('Left drag: select | Right click: move/attack | F5 save | F9 load (panel closed) | Esc quit',(12,12))
+        if result=='playing': co_panel.draw(screen,viewport,co)
         if result!='playing':
             shade=pygame.Surface(screen.get_size(),pygame.SRCALPHA)
             shade.fill((0,0,0,175))
@@ -261,4 +286,6 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
             screen.blit(text,text.get_rect(center=(640,350)))
             label('R: restart    Esc: quit',(530,420))
         pygame.display.flip()
+    co_panel.blur()
+    co.close()
     pygame.quit()

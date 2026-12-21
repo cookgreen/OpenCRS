@@ -18,6 +18,7 @@ class World:
         self.ore = {}
         self.player_owner = 'Player'
         self.allies = set()
+        self.shared_vision = False
         self.shots = []
         self.casualties = 0
         self.destroyed_buildings = 0
