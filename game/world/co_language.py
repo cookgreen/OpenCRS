@@ -36,3 +36,24 @@ def recognize(value):
     if 'economy' in matches and 'produce' in matches:
         matches.remove('produce')
     return matches[0] if len(matches)==1 else 'unknown'
+
+# Specific production requests select an offered type; unknown identifiers
+# cannot become direct production commands.
+PRODUCTION_WORDS={
+    'power':('power','power plant','电厂','发电','电力'),
+    'refinery':('refinery','矿场','精炼厂'),
+    'barracks':('barracks','兵营'),
+    'factory':('factory','war factory','战车工厂','工厂'),
+    'radar':('radar','雷达'),
+    'infantry':('infantry','rifle','步兵'),
+    'tank':('tank','tanks','坦克','战车'),
+    'harvester':('harvester','harvesters','矿车','采矿车'),
+}
+
+def preferred_production(value):
+    text=clean_request(value).casefold()
+    found=[]
+    for key,words in PRODUCTION_WORDS.items():
+        if any(re.search(r'\b'+re.escape(w)+r'\b',text) if w.isascii() else w in text for w in words):
+            found.append(key)
+    return found[0] if len(found)==1 else None

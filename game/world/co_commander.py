@@ -10,9 +10,9 @@ from time import monotonic
 from types import SimpleNamespace
 
 from game.world.combat import available_weapons, distance, hostile
-from game.world.stock_scenario import PROFILES
-from game.world.co_language import clean_request, recognize
-from game.world.co_squads import Squad, SQUAD_NAMES, MAX_SQUAD
+from game.world.stock_scenario import PROFILES, scout_destination
+from game.world.co_language import clean_request, recognize, preferred_production
+from game.world.co_squads import Squad, SQUAD_NAMES, MAX_SQUAD, ROLES
 
 MAX_CONTACTS = 4
 PLAN_TTL = 30.0
@@ -78,6 +78,7 @@ class CoCommander:
         self.squads = [Squad(name) for name in SQUAD_NAMES]
         self.active_squad = 0
         self._defense_elapsed = 0.0
+        self._scout_cursor = 0
         self._job = None
         self._closed = False
 
@@ -103,7 +104,7 @@ class CoCommander:
                    and distance(target, b) <= 6 for b in self.world.buildings)
 
     def _production(self):
-        """At most one affordable, currently available item per category."""
+        """Offer affordable available types; only one job may be approved."""
         self.economy.sync()
         house = self.economy.player
         profile = PROFILES.get(self.owner, DEMO_PROFILE if self.owner == 'Player' else {})
@@ -111,14 +112,12 @@ class CoCommander:
         harvesters = any(u.health > 0 and u.owner.casefold() == self.owner.casefold()
                          and getattr(u, 'kind', '').upper() == 'HARVESTER' for u in self.world.units)
         keys = ['power', 'refinery', 'barracks', 'factory', 'radar', 'infantry',
-                'harvester' if not harvesters else 'tank', 'tank']
+                *(['harvester','tank'] if not harvesters else ['tank','harvester'])]
         options = []
         for key in keys:
             identifier = profile.get(key)
             spec = self.economy.specs.get(identifier.casefold()) if identifier else None
             if not spec or house.queues.get(spec.category) or house.eligibility(spec):
-                continue
-            if any(o.target.category == spec.category for o in options):
                 continue
             if spec.category == 'building' and spec.id.casefold() in owned and not (key == 'power' and not house.powered):
                 continue
@@ -149,6 +148,9 @@ class CoCommander:
                                       else 'Attack a currently visible contact with compatible units.',
                                       'engage', e))
         options.extend(self._production())
+        if units and self.world.visibility is not None and any(self._idle(u) for u in units):
+            options.append(Option('scout','Scout with up to two idle selected units',
+                                  'Explore concealed cells using bounded existing pathfinding.','scout'))
         if units:
             options.append(Option('hold', f'Halt {len(units)} selected combat units',
                                   'Keep the selected squad in place and await orders.', 'hold'))
@@ -165,7 +167,7 @@ class CoCommander:
                        selected_combat=len(selected),
                        visible_hostiles=len(contacts),
                        visible_base_threats=sum(self._near_base(e) for e in contacts),
-                       squads=[dict(name=s.name, count=len(s.members)) for s in self.squads],
+                       squads=[dict(name=s.name, role=s.role, count=len(s.members)) for s in self.squads],
                        choices=[dict(id=o.id, label=o.label, purpose=o.reason) for o in options])
         return Briefing(units, tuple(_order(u) for u in units), tuple(options), summary, self.clock())
 
@@ -193,17 +195,22 @@ class CoCommander:
                        f"Visible hostiles {data['visible_hostiles']}, base threats {data['visible_base_threats']}.")
         self.status = 'Current player-visible situation; no orders issued.'
 
-    def _intent_options(self, briefing, intent):
+    def _intent_options(self, briefing, intent, request=''):
         if intent == 'defend':
             return [o for o in briefing.options if o.action=='engage' and self._near_base(o.target)]
         if intent == 'attack':
             return [o for o in briefing.options if o.action=='engage']
         if intent == 'hold':
             return [o for o in briefing.options if o.action=='hold']
-        if intent == 'produce':
+        if intent in ('produce','economy'):
+            preferred=preferred_production(request)
+            if preferred:
+                return [o for o in briefing.options if o.id=='queue_'+preferred]
+            if intent=='economy':
+                return [o for o in briefing.options if o.id in ('queue_power','queue_refinery','queue_harvester')]
             return [o for o in briefing.options if o.action=='queue']
-        if intent == 'economy':
-            return [o for o in briefing.options if o.id in ('queue_power','queue_refinery','queue_harvester')]
+        if intent=='scout':
+            return [o for o in briefing.options if o.action=='scout']
         return []
 
     def local_plan(self, request=''):
@@ -217,7 +224,7 @@ class CoCommander:
         if intent == 'auto':
             self._local(briefing)
             return
-        choices = self._intent_options(briefing,intent)
+        choices = self._intent_options(briefing,intent,request)
         if choices:
             self._set_plan(briefing,choices[0],'Local request')
         else:
@@ -346,6 +353,10 @@ class CoCommander:
                 return False
             for u in units:
                 self._engage(u, target)
+        elif option.action == 'scout':
+            if not self._send_scouts(briefing.units,2):
+                self.status='No reachable concealed destination for idle units.'
+                return False
         elif option.action == 'hold':
             for u in briefing.units:
                 u.attack_target = u.capture_target = None
@@ -364,11 +375,21 @@ class CoCommander:
     def squad(self):
         return self.squads[self.active_squad]
 
+    def set_role(self, role):
+        if role not in ROLES:
+            return False
+        self.squad.role=role
+        self.status=f'{self.squad.name}: {role.title()} - idle units only.'
+        return True
+
+    def cycle_role(self):
+        return self.set_role(ROLES[(ROLES.index(self.squad.role)+1)%len(ROLES)])
+
     def select_squad(self, index):
         if type(index) is not int or not 0<=index<len(self.squads):
             return False
         self.active_squad=index
-        self.status=f'{self.squad.name}: {len(self.squad.members)} delegated units.'
+        self.status=f'{self.squad.name}: {self.squad.role.title()} | {len(self.squad.members)} units.'
         return True
 
     def delegate_selected(self):
@@ -400,6 +421,28 @@ class CoCommander:
                 if unit.selected:
                     del squad.members[key]
 
+    @staticmethod
+    def _idle(u):
+        return (u.attack_target is None and u.capture_target is None and not u.movement.path and u.goal is None)
+
+    def _send_scouts(self, units, limit):
+        vis=self.world.visibility
+        if vis is None:
+            return 0
+        candidates=[u for u in units if self._combat(u) and self._idle(u)]
+        if not candidates:
+            return 0
+        offset=self._scout_cursor%len(candidates)
+        ordered=candidates[offset:]+candidates[:offset]
+        sent=0
+        for u in ordered[:limit]:
+            blocked=self.world.blocked_cells(u)|self.world.occupied_by_others(u)
+            goal=scout_destination(self.world,u,vis,set(),blocked)
+            if goal is not None and u.move_to(goal,self.world.map,blocked):
+                sent+=1
+        self._scout_cursor+=min(limit,len(candidates))
+        return sent
+
     def update(self, dt):
         if self._closed:
             return
@@ -416,22 +459,34 @@ class CoCommander:
         if self._defense_elapsed < 1.0 or not self.delegated:
             return
         self._defense_elapsed %= 1.0
-        threats = [e for e in self._contacts() if self._near_base(e)]
-        for u in self.delegated.values():
-            # Respect existing movement, attacks and any other order.
-            if u.attack_target is not None or u.capture_target is not None or u.movement.path or u.goal is not None:
-                continue
-            targets = [e for e in threats if available_weapons(u, e)]
-            if targets:
-                self._engage(u, min(targets, key=lambda e: distance(u, e)))
+        contacts=self._contacts()
+        threats=[e for e in contacts if self._near_base(e)]
+        scouts=[]
+        for squad in self.squads:
+            for u in squad.members.values():
+                if not self._idle(u):
+                    continue
+                if squad.role=='scout':
+                    scouts.append(u)
+                    continue
+                if squad.role=='reserve':
+                    continue
+                pool=contacts if squad.role=='assault' else threats
+                targets=[e for e in pool if available_weapons(u,e)]
+                if targets:
+                    self._engage(u,min(targets,key=lambda e:distance(u,e)))
+        # At most two exploration searches per tick across all squads.
+        self._send_scouts(scouts,2)
 
     def reset(self):
         """A restored checkpoint carries game orders, not permissions or plans."""
         self.release_all()
         self.active_squad=0
+        for squad in self.squads: squad.role='defense'
         self.briefing = self.proposal = None
         self.reason = self.source = ''
         self._defense_elapsed = 0.0
+        self._scout_cursor = 0
         self.status = 'Select combat units, or ask for production advice.'
         # An in-flight result is detached. Keep its slot until it completes.
 

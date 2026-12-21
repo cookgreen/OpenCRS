@@ -11,7 +11,7 @@ BUTTONS = (
     ('local', 'F8  LOCAL PLAN'), ('online', 'F9  LLM PLAN'),
     ('approve', 'F10  APPROVE'), ('delegate', 'F11  DELEGATE'),
     ('release_squad', 'RELEASE SQUAD'), ('release', 'F12  RELEASE ALL'),
-    ('toggle', 'F7  CLOSE'),
+    ('role', 'CYCLE ROLE'), ('toggle', 'F7  CLOSE'),
 )
 
 
@@ -124,6 +124,9 @@ class CoCommanderPanel:
     def perform_action(self, action, controller):
         if not action or not self.enabled(action, controller):
             return
+        if action == 'role':
+            controller.cycle_role()
+            return
         if action.startswith('squad_'):
             controller.select_squad(int(action[-1]))
             return
@@ -192,7 +195,7 @@ class CoCommanderPanel:
             pygame.draw.rect(surface, (68, 134, 148), rect, 1, border_radius=5)
             x, y, width = rect.x+10, rect.y+8, max(1, rect.w-20)
             self._text(surface, 'CO-COMMANDER', x, y, width, (170, 234, 236), font=self.heading)
-            self._text(surface, f'{len(controller.delegated)} delegated | Select to reclaim control',
+            self._text(surface, f'{len(controller.delegated)} delegated | {controller.squad.name}: {controller.squad.role.upper()}',
                        x, y+26, width, (162, 185, 196))
             self._text(surface, controller.source or 'LOCAL / OPTIONAL LLM', x, y+48,
                        width, (95, 210, 193))
