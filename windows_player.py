@@ -102,12 +102,22 @@ def self_test():
             panel.open=True
             surface=pygame.Surface((850,700))
             panel.draw(surface,surface.get_rect(),co)
+            panel.perform_action('staff',co)
+            panel.perform_action('council_toggle',co)
+            co.update(5)
+            assert len(co.council.summary()['officers'])==4
+            assert co.council.budget==0
+            panel.draw(surface,surface.get_rect(),co)
+            panel.perform_action('council_budget',co)
+            assert co.council.budget==1000
+            co.release_all()
+            assert not co.council.enabled and co.council.budget==0
             assert callable(request_plan)
         finally:
             co.close()
     finally:
         pygame.quit()
-    print("OpenCRS packaged runtime, font crash regression and RB17 offline plan passed.")
+    print("OpenCRS packaged runtime, font crash regression and RB18 offline staff passed.")
 
 def run():
     os.chdir(ROOT)

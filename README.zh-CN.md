@@ -7,7 +7,7 @@
 **独立开源 RTS 引擎 · 原版资源兼容 · 面向未来的 Mod 创作**
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Alpha](https://img.shields.io/badge/development-RB17.5%20Alpha-BF573D)](docs/rb17-co-commander.md)
+[![Alpha](https://img.shields.io/badge/development-RB18%20Alpha-BF573D)](docs/rb18-command-staff.md)
 [![CI](https://github.com/cookgreen/OpenCRS/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/OpenCRS/actions)
 
 [Windows 试玩版](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) · [快速试玩](#快速试玩) · [开发视频](https://www.youtube.com/@ckgndodocat) · [反馈问题](https://github.com/cookgreen/OpenCRS/issues/new) · [English](README.md)
@@ -23,6 +23,16 @@
 OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持玩家自行准备的部分原版游戏资源，面向自定义任务、MOD 和原创 RTS 开发。它不是原版 EXE 补丁或原版游戏的再发行。
 
 **现在已经可以加载原版 RA2 地图，建设基地、采矿、生产部队、与 AI 交战、保存与恢复游戏，并进入胜负结算。** 当前仍为 Windows Alpha，欢迎试玩和反馈。
+
+## RB18 — 自主多智能体指挥系统
+
+- 经济官、情报官、战术官、战略指挥官使用玩家可见的战况，每五个模拟秒进行参谋决策。
+- 按 F7 → **Staff** 启用参谋部，仅动态调度已授权并设置 AUTO 角色的小队；固定角色和手动控制优先。
+- 可独立授权 1,000 信用点的生产预算；在排队时保留 500 信用点并验证正常生产条件，不自动放置建筑。
+- 四名本地规则 AI 无需联网；LLM 仍由玩家主动请求、确认执行。
+- 参谋部权限不随存档恢复；普通移动、战斗与生产状态通过原有存档机制保留。
+
+[RB18 操作说明及技术范围](docs/rb18-command-staff.md)。
 
 ## RB17.5 — AI 副指挥官与大语言模型
 
@@ -64,7 +74,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 
 ## 快速试玩
 
-从 [Windows 构建页面](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS Windows x64 便携试玩包（RB17.5 功能需 RB17.5 构建）（下载 Actions 附件可能需要登录 GitHub）。
+从 [Windows 构建页面](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS Windows x64 便携试玩包（RB18 功能需 RB18 构建）（下载 Actions 附件可能需要登录 GitHub）。
 
 **第一步：** 完整解压试玩包，不要移动或删除其中的文件夹。
 
@@ -85,13 +95,13 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 | 暂停 | 遭遇战中 Esc / P |
 | 保存 | F5；从主菜单 Load Game 恢复 |
 | 调试信息 | F3 |
-| 副指挥官（RB17.5） | F7 打开；F8 本地、F9 LLM、F10 确认、F11 授权、F12 收回 |
+| 副指挥官（RB18） | F7 打开；F8 本地、F9 LLM、F10 确认、F11 授权、F12 收回 |
 
 若启动失败，请检查 EXE 旁的 `OpenCRS-error.log`。请保留 `ordered_native.dll`、`_internal`、`data` 等文件与目录。
 
 ## 当前限制
 
-当前开发里程碑为 RB17.5，不是原版完全兼容版本。97 个地图目录记录并不等于全部可玩，部分资源依赖仍有缺失。步兵子单元格、工程师交互、海空军、原版 AI 与战役操作码、精确 VXL/VPL 渲染、完整断桥修桥机制、YR 兼容性及 Mod 支持仍需完善。30 分钟真实时间压力测试和人工完整对局尚未完成验收。
+当前开发里程碑为 RB18，不是原版完全兼容版本。97 个地图目录记录并不等于全部可玩，部分资源依赖仍有缺失。步兵子单元格、工程师交互、海空军、原版 AI 与战役操作码、精确 VXL/VPL 渲染、完整断桥修桥机制、YR 兼容性及 Mod 支持仍需完善。30 分钟真实时间压力测试和人工完整对局尚未完成验收。
 
 ## 参与开发
 

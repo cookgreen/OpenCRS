@@ -29,12 +29,13 @@ New-Item -ItemType Directory -Force -Path (Join-Path $out 'assets/mix') | Out-Nu
 Copy-Item LICENSE, README.md -Destination $out
 New-Item -ItemType Directory -Force -Path (Join-Path $out 'docs') | Out-Null
 Copy-Item docs/rb17-co-commander.md -Destination (Join-Path $out 'docs')
+Copy-Item docs/rb18-command-staff.md -Destination (Join-Path $out 'docs')
 Copy-Item (Join-Path $PSScriptRoot 'engine/rendering/ordered_native.dll') -Destination $out
 Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.png')
 Copy-Item -LiteralPath $icon -Destination (Join-Path $out 'OpenCRS.ico')
 if ((Get-FileHash -LiteralPath (Join-Path $out 'crs-logo.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Packaged logo integrity check failed' }
 @'
-OpenCRS RB17.5 Alpha - Windows x64 portable player
+OpenCRS RB18 Alpha - Windows x64 portable player
 
 1. Extract the entire ZIP into a writable folder.
 2. Copy your legally acquired ra2.mix, language.mix and multi.mix into assets/mix.
@@ -50,7 +51,9 @@ Ordered RLE is the default renderer, now with native C acceleration.
 F7: Co-Commander; F8: local plan; F9: optional LLM; F10: approve.
 Type a short request and press Enter for an offline plan or report.
 Select a squad and role in the panel; F11 delegates selected combat units.
-F12 releases all. In stock skirmish, enable AI ally on maps with 3+ starts.
+F12 releases all and disables Staff. In stock skirmish, enable AI ally on maps with 3+ starts.
+F7 > STAFF: enable the offline council; AUTO squads receive staff assignments.
+GRANT 1000 CR separately allows bounded production; default is no spending.
 Offline play needs no API key. See README.md for the configuration guide.
 '@ | Set-Content -Encoding utf8 (Join-Path $out 'START-HERE.txt')
 # Keep a text marker so ZIP archives preserve the optional assets folder.

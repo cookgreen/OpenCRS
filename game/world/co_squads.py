@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 
 SQUAD_NAMES=('Alpha','Bravo','Charlie','Delta')
-ROLES=('defense','assault','scout','reserve')
+ROLES=('defense','assault','scout','reserve','auto')
 MAX_SQUAD=16
 
 

@@ -14,6 +14,8 @@ from game.world.stock_scenario import PROFILES, scout_destination
 from game.world.co_language import clean_request, recognize, production_mentions
 from game.world.co_squads import Squad, SQUAD_NAMES, MAX_SQUAD, ROLES
 from game.world.co_strategy import StrategyMemory
+from game.world.co_council import (StaffCouncil, StaffFacts, SquadReport, ProductionQuote,
+                                   CREDIT_RESERVE)
 
 MAX_CONTACTS = 4
 PLAN_TTL = 30.0
@@ -80,6 +82,7 @@ class CoCommander:
         self.squads = [Squad(name) for name in SQUAD_NAMES]
         self.active_squad = 0
         self.memory=StrategyMemory()
+        self.council=StaffCouncil()
         self.outlook=None
         self._defense_elapsed = 0.0
         self._scout_cursor = 0
@@ -171,6 +174,7 @@ class CoCommander:
         self.outlook=self.memory.outlook(summary,can_scout=self._can_scout())
         summary['strategy']=self.outlook.copy()
         if self.ally is not None: summary['ally']=self.ally_status()
+        if self.council.enabled: summary['council']=self.council.summary()
         return Briefing(units, tuple(_order(u) for u in units), tuple(options), summary, self.clock())
 
     def ally_status(self):
@@ -223,6 +227,92 @@ class CoCommander:
             (c in vis.explored if vis is not None else self.unshrouded))
         self.outlook=None
 
+    def toggle_council(self):
+        if self._closed:
+            return False
+        enabled=self.council.toggle()
+        self.status=('Council enabled. Set delegated squads to AUTO; spending disabled.'
+                     if enabled else 'Council disabled and production authority revoked.')
+        return enabled
+
+    def toggle_council_budget(self):
+        if self._closed or not self.council.toggle_budget():
+            return False
+        self.status=f'Council production authorization: {self.council.budget} credits.'
+        return True
+
+    def _unpaid_commitments(self):
+        # Normal staged retail production pays over time. Check outstanding
+        # commitments across ALL existing queues before authorizing another job.
+        return sum(max(0,job.price-job.paid)
+                   for queue in self.economy.player.queues.values() for job in queue
+                   if job.stage is not None)
+
+    def _staff_facts(self, contacts, options):
+        stats=self._statistics(contacts)
+        outlook=self.memory.outlook(stats,can_scout=self._can_scout())
+        threats=[e for e in contacts if self._near_base(e)]
+        squads=[]
+        for squad in self.squads:
+            members=tuple(u for u in squad.members.values() if self._combat(u) and not u.selected)
+            idle=tuple(u for u in members if self._idle(u))
+            # Include already busy members' compatibility in the intended role:
+            # existing orders are never interrupted, even when priority changes.
+            squads.append(SquadReport(squad.name,squad.role,len(members),len(idle),
+                                      any(available_weapons(u,e) for u in members for e in threats),
+                                      any(available_weapons(u,e) for u in members for e in contacts)))
+        return StaffFacts(stats['credits'],self._unpaid_commitments(),self.economy.player.powered,
+                          stats['own_units'],stats['visible_base_threats'],stats['visible_hostiles'],
+                          self._can_scout(),len(self.memory.contacts),outlook['phase'],outlook['unit_change'],
+                          self.ally is not None and self.ally.can_support(),
+                          tuple(ProductionQuote(o.id,o.cost,o.target.category) for o in options),
+                          tuple(squads))
+
+    def staff_preview(self):
+        options=self._production()
+        decision=self.council.evaluate(self._staff_facts(self._contacts(),options))
+        return dict(objective=decision.objective,
+                    officers=[dict(officer=r.officer,priority=r.priority,message=r.message)
+                              for r in decision.reports], assignments=dict(decision.assignments),
+                    ally_advice=decision.ally_advice)
+
+    def council_report(self):
+        # Read-only even if council is disabled; a text request grants no authority.
+        decision=self.staff_preview()
+        self.briefing=self.proposal=None
+        self.source='STAFF REPORT: '+decision['objective']
+        self.reason=' | '.join(f"{r['officer']}: {r['priority']}" for r in decision['officers'])
+        self.status='Advisory only; open Staff for council controls.'
+
+    def _council_produce(self, option):
+        if not self.council.enabled or self.proposal is not None or self.pending:
+            return False
+        if self.economy.placing or self.economy.action_mode:
+            return False
+        # Re-evaluate the exact offered record on the simulation thread; neither
+        # an officer nor an online model can choose arbitrary purchase identifiers.
+        fresh=next((o for o in self._production() if o.id==option.id and
+                    o.target is option.target and o.cost==option.cost),None)
+        if (fresh is None or type(fresh.cost) is not int or
+                not 0<fresh.cost<=self.council.budget or
+                self.economy.player.credits-self._unpaid_commitments()-fresh.cost<CREDIT_RESERVE):
+            return False
+        if not self.economy.enqueue(fresh.target.id):
+            return False
+        self.council.debit(fresh.cost)
+        self.council.note(f'Queued {fresh.target.id}: {fresh.cost} credits; {self.council.budget} remaining.')
+        return True
+
+    def _update_council(self, dt):
+        if not self.council.due(dt):
+            return
+        options=self._production()
+        decision=self.council.decide(self._staff_facts(self._contacts(),options))
+        if decision.production:
+            option=next((o for o in options if o.id==decision.production),None)
+            if option is not None:
+                self._council_produce(option)
+
     def _set_plan(self, briefing, option, source, reason=None):
         self.briefing = briefing
         self.proposal = option
@@ -274,6 +364,9 @@ class CoCommander:
         if self._closed:
             return
         intent = recognize(request)
+        if intent == 'council':
+            self.council_report()
+            return
         if intent == 'report':
             self.battle_report()
             return
@@ -294,7 +387,7 @@ class CoCommander:
             self.briefing = self.proposal = None
             self.source = 'LOCAL REQUEST'
             self.reason = ''
-            self.status = ('Try defend, attack, hold, produce, economy, scout, strategy, report or ally support.'
+            self.status = ('Try defend, attack, hold, produce, economy, scout, strategy, staff, report or ally support.'
                            if intent == 'unknown' else 'No currently valid option for that request.')
 
     @property
@@ -482,7 +575,8 @@ class CoCommander:
     def release_all(self):
         for squad in self.squads:
             squad.members.clear()
-        self.status = 'Delegation ended; existing orders remain.'
+        if self.council.enabled: self.council.toggle()
+        self.status = 'All delegation and council budget revoked; existing orders remain.'
 
     def reclaim_selected(self):
         for squad in self.squads:
@@ -517,7 +611,7 @@ class CoCommander:
             return
         self.poll()
         self._record_memory(dt)
-        if not self.delegated:
+        if not self.delegated and not self.council.enabled:
             return
         live = {id(u): u for u in self.world.units}
         # Manual selection immediately revokes permission before any AI order.
@@ -525,6 +619,7 @@ class CoCommander:
             for key,u in list(squad.members.items()):
                 if live.get(key) is not u or not self._combat(u) or u.selected:
                     del squad.members[key]
+        if self.council.enabled: self._update_council(dt)
         self._defense_elapsed += max(0.0, dt)
         if self._defense_elapsed < 1.0 or not self.delegated:
             return
@@ -533,15 +628,16 @@ class CoCommander:
         threats=[e for e in contacts if self._near_base(e)]
         scouts=[]
         for squad in self.squads:
+            role=self.council.role(squad)
             for u in squad.members.values():
                 if not self._idle(u):
                     continue
-                if squad.role=='scout':
+                if role=='scout':
                     scouts.append(u)
                     continue
-                if squad.role=='reserve':
+                if role=='reserve':
                     continue
-                pool=contacts if squad.role=='assault' else threats
+                pool=contacts if role=='assault' else threats
                 targets=[e for e in pool if available_weapons(u,e)]
                 if targets:
                     self._engage(u,min(targets,key=lambda e:distance(u,e)))
@@ -551,6 +647,7 @@ class CoCommander:
     def reset(self):
         """A restored checkpoint carries game orders, not permissions or plans."""
         self.release_all()
+        self.council.reset()
         self.memory=StrategyMemory()
         self.outlook=None
         self.active_squad=0

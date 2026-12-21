@@ -3,6 +3,7 @@ import re
 
 MAX_REQUEST = 240
 INTENTS = {
+    'council': ('council', 'staff', '参谋部', '参谋', '指挥部'),
     'ally': ('ally', 'teammate', '盟友', '友军'),
     'strategy': ('strategy', 'strategic', '战略', '全局规划'),
     'report': ('report', 'status', 'briefing', '状况', '战况', '汇报', '简报', '情况'),
@@ -35,6 +36,7 @@ def recognize(value):
     # Negation, competing action intents, or unknown wording require clarification.
     if re.search(r"\b(?:not|don't|never|no)\b",value) or any(x in value for x in ('不要','别','不许')):
         return 'unknown'
+    if 'council' in matches and 'report' in matches: matches.remove('report')
     if 'ally' in matches and 'defend' in matches: matches.remove('defend')
     if 'ally' in matches and 'report' in matches: matches.remove('ally')
     if 'economy' in matches and 'produce' in matches:

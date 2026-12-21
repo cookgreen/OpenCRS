@@ -2,6 +2,7 @@
 import pygame
 from engine.font_manager import get_font, match_font, load_optional_font
 from game.world.co_language import MAX_REQUEST, clean_request
+from game.world.co_council import BUDGET_GRANT, CREDIT_RESERVE
 
 KEYS = {
     pygame.K_F7: 'toggle', pygame.K_F8: 'local', pygame.K_F9: 'online',
@@ -18,6 +19,8 @@ BUTTONS = (
 class CoCommanderPanel:
     def __init__(self):
         self.open = False
+        self.staff_view=False
+        self.staff_preview=None
         self.pressed = None
         self.focused = False
         self.request = ''
@@ -52,6 +55,13 @@ class CoCommanderPanel:
         height = min(400, max(1, viewport.height - 20))
         rect = pygame.Rect(viewport.x + 10, viewport.y + 10, width, height)
         buttons = {}
+        if self.staff_view:
+            button_w=max(1,(width-30)//2)
+            for i,action in enumerate(('council_toggle','council_budget','staff_refresh','staff_back')):
+                buttons[action]=pygame.Rect(rect.x+10+(i%2)*(button_w+10),
+                    rect.bottom-74+(i//2)*32,button_w,28)
+            return rect,buttons
+        buttons['staff']=pygame.Rect(rect.right-119,rect.y+7,109,25)
         # Two columns; retain room for status, squad tabs and request input above.
         button_h = min(27, max(1, (height-10)//5))
         button_w = max(1, (width-30)//2)
@@ -77,6 +87,8 @@ class CoCommanderPanel:
         if event.type == pygame.KEYDOWN and event.key in KEYS:
             action = KEYS[event.key]
             if action == 'toggle' or self.open:
+                if self.staff_view and self.open and action not in ('toggle','release'):
+                    return True,None
                 self.cancel_pointer()
                 self.blur()
                 return True, action
@@ -110,7 +122,7 @@ class CoCommanderPanel:
             buttons = {'toggle':rect}
         inside = rect.collidepoint(event.pos)
         if self.open and event.type == pygame.MOUSEBUTTONDOWN and event.button==1:
-            if self.request_rect(viewport).collidepoint(event.pos):
+            if not self.staff_view and self.request_rect(viewport).collidepoint(event.pos):
                 self.focus()
                 self.cancel_pointer()
                 return True,None
@@ -130,6 +142,26 @@ class CoCommanderPanel:
     def perform_action(self, action, controller):
         if not action or not self.enabled(action, controller):
             return
+        if action in ('staff','staff_back'):
+            self.blur()
+            self.staff_view=action=='staff'
+            if self.staff_view:
+                self.staff_preview=controller.staff_preview()
+            return
+        if action=='staff_refresh':
+            self.staff_preview=controller.staff_preview()
+            return
+        if action=='council_toggle':
+            controller.toggle_council()
+            self.staff_preview=controller.staff_preview()
+            return
+        if action=='council_budget':
+            controller.toggle_council_budget()
+            return
+        if action=='release':
+            controller.release_all()
+            if self.staff_view: self.staff_preview=controller.staff_preview()
+            return
         if action == 'role':
             controller.cycle_role()
             return
@@ -138,6 +170,7 @@ class CoCommanderPanel:
             return
         if action == 'toggle':
             self.open = not self.open
+            self.staff_view=False
             self.blur()
             return
         if action in ('local','online'):
@@ -149,6 +182,10 @@ class CoCommanderPanel:
                              'release':'release_all', 'release_squad':'release_squad'}[action])()
 
     def enabled(self, action, controller):
+        if action=='council_budget':
+            return controller.council.enabled
+        if action=='staff_refresh':
+            return not controller.council.enabled
         if action == 'approve':
             return controller.proposal is not None
         if action == 'online':
@@ -156,7 +193,7 @@ class CoCommanderPanel:
         if action == 'release_squad':
             return bool(controller.squad.members)
         if action == 'release':
-            return bool(controller.delegated)
+            return bool(controller.delegated) or controller.council.enabled
         return True
 
     def _text(self, surface, value, x, y, width, color, lines=1, font=None):
@@ -183,6 +220,36 @@ class CoCommanderPanel:
                 line += '...'
             surface.blit(font.render(line, True, color), (x, y+i*font.get_linesize()))
 
+    def _button(self,surface,r,label,enabled=True):
+        color=(31,60,74) if enabled else (25,36,43)
+        if enabled and r.collidepoint(pygame.mouse.get_pos()): color=(55,107,118)
+        pygame.draw.rect(surface,color,r,border_radius=3)
+        self._text(surface,label,r.x+6,r.y+max(0,(r.h-self.font.get_height())//2),
+                   max(1,r.w-12),(233,242,245) if enabled else (112,133,143))
+
+    def _draw_staff(self,surface,rect,buttons,controller):
+        staff=controller.council.summary()
+        report=staff if staff['enabled'] and staff['officers'] else self.staff_preview or staff
+        x,y,w=rect.x+10,rect.y+8,max(1,rect.w-20)
+        self._text(surface,'COMMAND STAFF',x,y,w,(170,234,236),font=self.heading)
+        self._text(surface,('ACTIVE' if staff['enabled'] else 'OFF / ADVISORY PREVIEW')+
+                   '  |  '+report['objective']+f"  |  Cycle {staff['cycles']}",x,y+27,w,(95,210,193))
+        self._text(surface,f"Budget {staff['budget']} CR  |  Committed {staff['committed']} CR  |  Reserve {CREDIT_RESERVE}",
+                   x,y+48,w,(190,210,218))
+        for i,r in enumerate(report['officers']):
+            top=y+77+i*43
+            self._text(surface,r['officer'].upper()+'  /  '+r['priority'],x,top,w,(170,234,236))
+            self._text(surface,r['message'],x,top+17,w,(190,210,218),lines=1)
+        assigned=', '.join(f'{k}: {v}' for k,v in report['assignments'].items()) or 'No AUTO squads'
+        self._text(surface,assigned,x,y+253,w,(162,204,197),lines=2)
+        detail=staff['latest'] if staff['enabled'] else 'AUTO role rests until council is enabled.'
+        self._text(surface,detail,x,y+289,w,(162,185,196),lines=1)
+        labels={'council_toggle':'DISABLE COUNCIL' if staff['enabled'] else 'ENABLE COUNCIL',
+                'council_budget':'REVOKE BUDGET' if staff['budget'] else f'GRANT {BUDGET_GRANT} CR',
+                'staff_refresh':'AUTO UPDATE / 5S' if staff['enabled'] else 'REFRESH REPORT','staff_back':'BACK TO COMMAND'}
+        for action,label in labels.items():
+            self._button(surface,buttons[action],label,self.enabled(action,controller))
+
     def draw(self, surface, viewport, controller):
         previous = surface.get_clip()
         surface.set_clip(previous.clip(viewport))
@@ -199,9 +266,15 @@ class CoCommanderPanel:
             rect, buttons = self.layout(viewport)
             pygame.draw.rect(surface, (15, 29, 40), rect, border_radius=5)
             pygame.draw.rect(surface, (68, 134, 148), rect, 1, border_radius=5)
+            if self.staff_view:
+                self._draw_staff(surface,rect,buttons,controller)
+                return
             x, y, width = rect.x+10, rect.y+8, max(1, rect.w-20)
-            self._text(surface, 'CO-COMMANDER', x, y, width, (170, 234, 236), font=self.heading)
-            self._text(surface, f'{len(controller.delegated)} delegated | {controller.squad.name}: {controller.squad.role.upper()}',
+            self._text(surface, 'CO-COMMANDER', x, y, max(1,width-115), (170, 234, 236), font=self.heading)
+            self._button(surface,buttons['staff'],'STAFF ON' if controller.council.enabled else 'STAFF')
+            role=controller.squad.role.upper()
+            if controller.squad.role=='auto': role+=' / '+controller.council.role(controller.squad).upper()
+            self._text(surface, f'{len(controller.delegated)} delegated | {controller.squad.name}: {role}',
                        x, y+26, width, (162, 185, 196))
             self._text(surface, controller.source or ('STRATEGY: '+controller.outlook['phase'].upper() if controller.outlook else 'LOCAL / OPTIONAL LLM'), x, y+48,
                        width, (95, 210, 193))
