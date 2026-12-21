@@ -22,6 +22,7 @@ class CoCommanderPanel:
         self.focused = False
         self.request = ''
         self.composition = ''
+        self.replace_request=False
         self.font = get_font('arial', 14)
         self.heading = get_font('arial', 19, bold=True)
         path = match_font('microsoftyahei') or match_font('notosanscjksc')
@@ -34,6 +35,7 @@ class CoCommanderPanel:
         if self.focused:
             self.focused=False
             self.composition=''
+            self.replace_request=False
             pygame.key.stop_text_input()
 
     def focus(self):
@@ -50,7 +52,7 @@ class CoCommanderPanel:
         height = min(400, max(1, viewport.height - 20))
         rect = pygame.Rect(viewport.x + 10, viewport.y + 10, width, height)
         buttons = {}
-        # Two columns, three rows; retain room for status/plan text above.
+        # Two columns; retain room for status, squad tabs and request input above.
         button_h = min(27, max(1, (height-10)//5))
         button_w = max(1, (width-30)//2)
         rows=(len(BUTTONS)+1)//2
@@ -80,15 +82,19 @@ class CoCommanderPanel:
                 return True, action
         if self.open and self.focused:
             if event.type == pygame.TEXTINPUT:
-                self.request=(self.request+event.text)[:MAX_REQUEST]
+                self.request=(('' if self.replace_request else self.request)+event.text)[:MAX_REQUEST]
+                self.replace_request=False
                 self.composition=''
                 return True,None
             if event.type == pygame.TEXTEDITING:
                 self.composition=event.text[:MAX_REQUEST]
                 return True,None
             if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_BACKSPACE:
-                    self.request=self.request[:-1]
+                if event.key==pygame.K_a and getattr(event,'mod',0)&pygame.KMOD_CTRL:
+                    self.replace_request=True
+                elif event.key in (pygame.K_BACKSPACE,pygame.K_DELETE):
+                    self.request='' if self.replace_request else self.request[:-1]
+                    self.replace_request=False
                 elif event.key == pygame.K_RETURN:
                     self.blur()
                     return True,'local'
@@ -215,11 +221,20 @@ class CoCommanderPanel:
             r=self.request_rect(viewport)
             pygame.draw.rect(surface,(8,20,29),r,border_radius=3)
             pygame.draw.rect(surface,(95,210,193) if self.focused else (68,100,116),r,1,border_radius=3)
-            value=self.request+self.composition if self.request or self.composition else 'Request: defend / produce / report'
+            value=self.request+self.composition if self.request or self.composition else 'Request: defend / produce / strategy / report'
             # Show the most recent typed portion, not stale clipped text.
             while len(value)>1 and self.request_font.size(value)[0]>r.w-14:
                 value=value[1:]
+            if self.replace_request:
+                pygame.draw.rect(surface,(47,103,105),r.inflate(-4,-4))
             surface.blit(self.request_font.render(value,True,(235,244,246) if self.request else (130,157,169)),(r.x+6,r.y+6))
+            ally=controller.ally_status()
+            if ally is not None:
+                info=(f"AI ALLY  |  {ally['units']} units / {ally['buildings']} buildings"
+                      + (f"  |  Support {int(ally['support_seconds'])}s" if ally['support_seconds']>0 else "  |  Ready" if ally['available'] else "  |  Lost"))
+                self._text(surface,info,x,y+238,width,(162,204,197))
+            else:
+                self._text(surface,'Reselect units to reclaim manual control.',x,y+238,width,(162,185,196))
 
             mouse = pygame.mouse.get_pos()
             for action, label in BUTTONS:

@@ -28,4 +28,5 @@ def save_preferences(path,setup):
         raise TypeError('Expected StockSetup')
     values=asdict(setup)
     values.pop('spawn')
+    values.pop('ally') # map-specific team setting, selected in the lobby
     save(path,dict(version=1,skirmish=values))

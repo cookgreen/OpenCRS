@@ -25,7 +25,7 @@ class MatchOverlay:
     def layout(self, size, session):
         width, height = size
         choices = session.choices()
-        rows = len(session.opponents) + 1 if session.result != 'playing' else 0
+        rows = len(session.opponents) + len(getattr(session,'allied_houses',())) + 1 if session.result != 'playing' else 0
         panel_w = max(1,min(700,width-20))
         panel_h = max(1,min(height-20,190+rows*26))
         panel = pygame.Rect(0,0,panel_w,panel_h)
@@ -76,7 +76,7 @@ class MatchOverlay:
                 skin.text(surface,label,(panel.x+int(panel.w*x),panel.y+95),14,GOLD)
             for i,(owner,units,buildings,credits) in enumerate(session.scoreboard(world,economy)):
                 y=panel.y+119+i*26
-                skin.text(surface,owner,(panel.x+20,y),16,owner_color(owner) or TEXT,int(panel.w*.31))
+                skin.text(surface,owner+(' (ALLY)' if owner in getattr(session,'allied_houses',()) else ''),(panel.x+20,y),16,owner_color(owner) or TEXT,int(panel.w*.31))
                 for x,value in ((.36,units),(.55,buildings),(.79,credits)):
                     skin.text(surface,value,(panel.x+int(panel.w*x),y),16,TEXT)
         else:

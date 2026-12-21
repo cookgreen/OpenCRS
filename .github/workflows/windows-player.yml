@@ -80,7 +80,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'RB15 terrain regression failed' }
           python -m unittest discover -s tests -p test_rb16_gameplay.py -v
           if ($LASTEXITCODE -ne 0) { throw 'RB16 gameplay regression failed' }
-          python -m unittest discover -s tests -p test_rb17_co_commander.py -v
+          python -m unittest discover -s tests -p "test_rb17*.py" -v
           if ($LASTEXITCODE -ne 0) { throw 'RB17 Co-Commander regression failed' }
           python -m unittest discover -s tests -p test_rb121_retail_checkpoint.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Checkpoint regression failed' }
@@ -103,6 +103,6 @@ jobs:
       - name: Upload Windows player
         uses: actions/upload-artifact@v4
         with:
-          name: OpenCRS-RB17-Windows-x64-${{ github.run_number }}
+          name: OpenCRS-RB17.5-Windows-x64-${{ github.run_number }}
           path: dist/OpenCRS/
           if-no-files-found: error

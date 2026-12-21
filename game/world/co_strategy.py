@@ -64,9 +64,18 @@ class StrategyMemory:
             phase,intent,reason='Recon','scout','Gather information in concealed areas.'
         else:
             phase,intent,reason='Develop','produce','Develop available production capacity.'
-        return dict(phase=phase,intent=intent,reason=reason,credits_change=delta,
+        roadmap={
+            'Defend':['Intercept visible base threats','Restore economic capacity','Reassess visible pressure'],
+            'Economy':['Restore power and income','Reinforce combat units','Reassess contacts'],
+            'Reinforce':['Build available combat units','Scout concealed terrain','Reassess pressure'],
+            'Pressure':['Engage visible compatible contacts','Preserve reinforcements','Reassess supply and threats'],
+            'Recon':['Explore reachable concealed cells','Review remembered observations','Decide defense or development'],
+            'Develop':['Complete available infrastructure','Build combat reserves','Reassess visible threats'],
+        }[phase]
+        return dict(phase=phase,intent=intent,reason=reason,roadmap=roadmap,credits_change=delta,
                     unit_change=losses,history_samples=len(self.samples),
-                    remembered_structures=len(self.contacts))
+                    remembered_structures=len(self.contacts),
+                    history_span_seconds=round(self.elapsed-former.get('time',self.elapsed),1))
 
     def snapshot(self):
         return dict(version=1,elapsed=self.elapsed,

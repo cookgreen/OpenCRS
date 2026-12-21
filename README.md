@@ -9,7 +9,7 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-2.5%2B-408A48)](https://www.pygame.org/)
-[![Development](https://img.shields.io/badge/development-RB17%20Alpha-BF573D)](docs/rb17-co-commander.md)
+[![Development](https://img.shields.io/badge/development-RB17.5%20Alpha-BF573D)](docs/rb17-co-commander.md)
 [![CI](https://github.com/cookgreen/OpenCRS/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/OpenCRS/actions)
 
 [**Windows player builds**](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) · [**Playtest guide**](#quick-start) · [**Development videos**](https://www.youtube.com/@ckgndodocat) · [**Report a bug**](https://github.com/cookgreen/OpenCRS/issues/new) · [简体中文](README.zh-CN.md)
@@ -26,14 +26,16 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 
 **You can already load a real RA2 map, build a base, harvest ore, produce units, fight an AI opponent, save your progress and reach a victory or defeat screen.** The Windows Alpha is intended for playtesters and contributors, not as a drop-in replacement for the original game.
 
-## RB17 — Co-Commander & LLM
+## RB17.5 — Co-Commander & LLM
 
-- Open the Co-Commander panel with F7 or the battle HUD button.
-- Request a local or optional model-assisted plan, then approve one validated tactical or production action.
-- Delegate up to 16 selected combat units to offline base defense; reselect to reclaim control.
-- No model/API key required for normal play; no automatic online requests. A failed or slow model request falls back to a local proposal.
+- Open the Co-Commander panel with F7 and type a short English or Chinese request for a report or plan.
+- Approve validated tactical, scouting or production proposals from the local planner or an optional LLM.
+- Delegate up to 64 selected combat units to four squads with defense, assault, scout or reserve roles; reselect to reclaim control.
+- Strategic memory tracks observed threats and trends and suggests next steps.
+- Enable an independent AI ally in stock skirmishes with at least three starts; cooperate using shared vision, separate economies and approved support requests.
+- No API key or automatic online requests for normal play.
 
-[RB17 controls, model configuration, and validation scope](docs/rb17-co-commander.md).
+[RB17.5 controls, model configuration, and validation scope](docs/rb17-co-commander.md).
 
 ## RB15 & RB16 — faster rendering and more persistent battles
 
@@ -66,7 +68,7 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 
 ## Quick start
 
-Download the latest successful **OpenCRS Windows x64** portable player (RB17 features require an RB17 build) from the [Windows build page](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
+Download the latest successful **OpenCRS Windows x64** portable player (RB17.5 features require an RB17.5 build) from the [Windows build page](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
 
 **Step 1 — Extract** the full archive to a writable folder. Keep the included files and directories together.
 
@@ -87,13 +89,13 @@ Select **Skirmish**, choose a map, faction and AI difficulty, and start a battle
 | Pause | Esc / P in a stock skirmish |
 | Save | F5; restore from Load Game in the main menu |
 | Debug information | F3 |
-| Co-Commander (RB17) | F7; F8 local, F9 LLM, F10 approve, F11 delegate, F12 release |
+| Co-Commander (RB17.5) | F7; F8 local, F9 LLM, F10 approve, F11 delegate, F12 release |
 
 If startup fails, look for `OpenCRS-error.log` beside the executable and include the error text in a bug report. Keep `ordered_native.dll`, `_internal` and `data` in the same extracted directory.
 
 ## Current scope and roadmap
 
-RB14-V.72 is the current development milestone. Earlier RB13 acceptance results remain historical. Our goal is a usable, extensible engine rather than a checklist of features.
+RB17.5 is the current development milestone. Earlier RB13 acceptance results remain historical. Our goal is a usable, extensible engine rather than a checklist of features.
 
 | Area | Status |
 | --- | --- |

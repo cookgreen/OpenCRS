@@ -29,7 +29,7 @@ from game.world.stock_art import StockArt, map_art_palettes
 from game.world.terrain import THEATERS
 from game.world.visibility import Intelligence
 from game.world.transport import Transport
-from game.world.stock_setup import StockSetup, valid_starts, assign_starts, faction_of, elimination, DIFFICULTIES, owner_color
+from game.world.stock_setup import StockSetup, valid_starts, assign_starts, faction_of, elimination, DIFFICULTIES, owner_color, ally_owner, setup_identity
 from pathlib import Path
 from engine.stock_audio import StockAudio
 from engine.camera import CameraController
@@ -100,6 +100,9 @@ class EngineCore:
         self.build_specs=catalog(self.type_registry)
         self.is_demo=map_path is None
         self.stock_skirmish=stock_skirmish or self.is_demo
+        if not self.stock_skirmish and setup.ally:
+            from dataclasses import replace
+            setup=replace(setup,ally=False)
         self.load_stage='map parse'
         self.map_data=None
         if map_path:
@@ -108,10 +111,9 @@ class EngineCore:
             if not raw: raise FileNotFoundError(map_path)
             self.map_data=MapData(raw)
         from hashlib import sha256
-        from dataclasses import asdict
         import json
         self.checkpoint_identity = dict(
-            edition=edition, setup=asdict(setup), stock_skirmish=self.stock_skirmish,
+            edition=edition, setup=setup_identity(setup), stock_skirmish=self.stock_skirmish,
             map_sha256=sha256(raw if self.map_data else b'ChronoStorm flat arena v1').hexdigest(),
             rules_art_sha256=sha256(json.dumps([self.type_registry.rules.sections,
                 self.type_registry.art.sections],ensure_ascii=False,
@@ -162,6 +164,7 @@ class EngineCore:
                 self.load_placements(data,neutral_only=True)
             else:
                 starts={0:(4,4),1:(23,23)}
+                if setup.ally: starts[2]=(4,23)
                 overlay_types=self.type_registry.rules.section('OverlayTypes')
                 ore_id=next((v for v in overlay_types.values() if v.casefold()=='tib01'),None)
                 if not ore_id: raise ValueError('Missing TIB01 ore overlay definition')
@@ -170,9 +173,13 @@ class EngineCore:
                 for x,y in [(4,12),(5,12),(6,12),(7,12),(8,12),(22,19),(23,19),(24,19),(25,19),(26,19)]:
                     ore[x,y]=500
                     world.static_art.append(((x,y),frame,True))
-            max_players=data.ini.get_int('Basic','MaxPlayer',8) if self.map_data else 2
+            max_players=data.ini.get_int('Basic','MaxPlayer',8) if self.map_data else (3 if setup.ally else 2)
             roster=assign_starts(starts,setup,max_players)
             world.player_owner=setup.faction
+            partner=ally_owner(setup)
+            if partner:
+                world.allies.add((world.player_owner.casefold(),partner.casefold()))
+                world.shared_vision=True
             for owner,start in roster:
                 seed_side(world,self.building_factory,self.create_produced_unit,self.build_specs,owner,start,ore)
             country=PROFILES[setup.faction]['country']
@@ -217,18 +224,23 @@ class EngineCore:
         self.co_panel=None
         self.exit_action='quit'
         if self.stock_skirmish:
-            self.opponents=[owner for owner,_ in roster[1:]]
-            for owner in self.opponents:
+            partner=ally_owner(setup)
+            self.opponents=[owner for owner,_ in roster[1:] if owner!=partner]
+            self.ally_ai=None
+            for owner,_ in roster[1:]:
                 h=self.game_state.house(owner)
                 h.country=PROFILES[faction_of(owner)]['country'];h.credits=credits
                 h.prerequisite_groups=groups
-                self.ai.append(StockAI(self.game_state,owner,attack_size))
+                controller=StockAI(self.game_state,owner,attack_size,
+                                   support_owner=world.player_owner if owner==partner else None)
+                self.ai.append(controller)
+                if owner==partner: self.ally_ai=controller
             world.intelligence=Intelligence()
             world.intelligence.update(world)
             world.visibility=world.intelligence.for_owner(world.player_owner)
-            self.match=MatchSession(world.player_owner,tuple(self.opponents))
+            self.match=MatchSession(world.player_owner,tuple(self.opponents),allied_houses=(partner,) if partner else ())
             self.match_overlay=MatchOverlay(self.assets)
-            self.co_commander=CoCommander(self.game_state)
+            self.co_commander=CoCommander(self.game_state,ally=self.ally_ai)
             self.co_panel=CoCommanderPanel()
         if not self.stock_skirmish and self.map_data is not None:
             from game.world.campaign import create_campaign_session

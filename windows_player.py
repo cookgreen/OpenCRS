@@ -91,8 +91,13 @@ def self_test():
         _,economy=create_match()
         co=CoCommander(economy,unshrouded=True)
         try:
-            co.local_plan()
+            co.local_plan('build power plant')
             assert co.proposal.id=='queue_power'
+            assert co.select_squad(2) and co.set_role('scout')
+            co.update(5)
+            assert co.memory_snapshot()['samples']
+            from game.world.stock_setup import StockSetup,assign_starts
+            assert len(assign_starts({0:(0,0),1:(8,0),2:(16,0)},StockSetup(ally=True)))==3
             panel=CoCommanderPanel()
             panel.open=True
             surface=pygame.Surface((850,700))

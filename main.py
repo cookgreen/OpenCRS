@@ -67,6 +67,7 @@ def main():
     mode.add_argument('--map-menu',action='store_true',help='Choose an original multiplayer map graphically')
     parser.add_argument('--faction',choices=['Soviet','Allied'])
     parser.add_argument('--spawn',type=int,help='Original waypoint ID (0..7)')
+    parser.add_argument('--ally',action='store_true',help='Add an independent AI teammate in stock skirmish (3+ starting positions)')
     parser.add_argument('--opponents',type=int,help='Number of CPU opponents (1..7)')
     parser.add_argument('--stock-skirmish',action='store_true',help='Start original-art factions at two map waypoints')
     parser.add_argument('--extended',action='store_true',help='Enable vehicles, transport and fog in skirmish')
@@ -95,6 +96,10 @@ def main():
     for name in ('faction','opponents','credits','difficulty'):
         if getattr(args,name) is None:
             setattr(args,name,getattr(defaults,name))
+    if args.ally and args.map_path and not args.stock_skirmish and not args.load_stock:
+        parser.error('--ally requires --stock-skirmish for a direct map')
+    if args.ally and (args.skirmish or args.demo_menu):
+        parser.error('--ally is for stock-resource skirmish; the prototype supports RB17.1-17.4')
     if args.load_stock and (args.skirmish or args.menu or args.demo_menu or args.list_maps or args.map_menu):
         parser.error('--load-stock requires direct retail map or flat-arena mode')
     setup=None
@@ -113,7 +118,7 @@ def main():
         from engine.asset_manager import AssetManager
         from engine.resource_layout import mount_install
         try:
-            initial=StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
+            initial=StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty,args.ally)
         except ValueError as exc: parser.error(str(exc))
         assets=AssetManager()
         try:
@@ -130,7 +135,7 @@ def main():
         from game.world.stock_setup import StockSetup
         from engine.core import EngineCore
         try:
-            initial=StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
+            initial=StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty,args.ally)
             run_frontend(args,initial,EngineCore)
         except (ValueError,OSError) as exc: parser.error(str(exc))
     elif args.demo_menu:
@@ -157,7 +162,7 @@ def main():
                     raise ValueError('Select the checkpoint edition with --edition')
                 args.stock_skirmish=identity['stock_skirmish']
             else:
-                setup=setup or StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
+                setup=setup or StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty,args.ally)
         except (ValueError,OSError,KeyError,TypeError) as exc: parser.error(str(exc))
         run_stock_session(args,setup,EngineCore)
 

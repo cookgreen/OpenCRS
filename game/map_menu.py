@@ -3,7 +3,7 @@ from collections import OrderedDict, Counter
 from dataclasses import dataclass
 import pygame
 import re
-from game.world.stock_setup import StockSetup,FACTIONS,valid_starts,assign_starts,owner_color,faction_of
+from game.world.stock_setup import StockSetup,FACTIONS,valid_starts,assign_starts,owner_color,faction_of,ally_owner
 from parsers.map_preview import read_preview
 from parsers.map_parser import MapData
 from game.ui.retail_skin import View,RetailSkin,GOLD,TEXT,MUTED,RED,fit
@@ -24,15 +24,15 @@ class Lobby:
     NEXT=pygame.Rect(496,502,23,23)
     PAGE=9
     ROW=38
-    LABELS=('Faction','Starting waypoint','CPU opponents','Starting credits','AI difficulty')
-    SETTINGS=tuple(pygame.Rect(540,418+i*43,556,40) for i in range(5))
+    LABELS=('Faction','Starting waypoint','CPU opponents','Starting credits','AI difficulty','AI ally')
+    SETTINGS=tuple(pygame.Rect(540,418+i*37,556,35) for i in range(6))
 
     def __init__(self,entries,edition,warnings=(),read_map=None,initial=None):
         self.entries=tuple(sorted(entries,key=lambda m:(bool(re.fullmatch(r'[0-9A-Fa-f]{8}',m.name)),m.name.casefold(),m.reference)));self.edition=edition;self.warnings=warnings
         self.name_counts=Counter(m.name.casefold() for m in self.entries)
         self.read_map=read_map;self.initial=initial or StockSetup()
         self.launch_error=''
-        s=self.initial;self.values=[s.faction,s.spawn,s.opponents,s.credits,s.difficulty]
+        s=self.initial;self.values=[s.faction,s.spawn,s.opponents,s.credits,s.difficulty,s.ally]
         self.query='';self.index=0;self.offset=0;self.cache=OrderedDict();self.map_caps={};self.search_active=True
         self.pressed=None
         self.refresh()
@@ -81,11 +81,12 @@ class Lobby:
         self.current=self.rows[self.index] if self.rows else None
         self.image,self.starts,self.notice,self.error=self.details(self.current) if self.current else (None,{},'','')
         self.max_players=min(self.current.max_players,self.map_caps.get(self.current.reference,8),len(self.starts)) if self.current else 0
-        max_opponents=self.max_players-1
+        if self.max_players<3: self.values[5]=False
+        max_opponents=self.max_players-1-int(self.values[5])
         self.options=[list(FACTIONS),[None]+sorted(self.starts),
-            list(range(1,max_opponents+1)),sorted(set(range(500,20001,500))|{self.initial.credits}),['easy','normal','hard']]
+            list(range(1,max_opponents+1)),sorted(set(range(500,20001,500))|{self.initial.credits}),['easy','normal','hard'],[False,True] if self.max_players>=3 else [False]]
         for i,choices in enumerate(self.options):
-            if choices and self.values[i] not in choices:self.values[i]=choices[0]
+            if choices and self.values[i] not in choices:self.values[i]=choices[-1] if i==2 else choices[0]
 
     def launch(self):
         if not self.current or self.error or not self.options[2] or self.values[2] not in self.options[2]:return None
@@ -141,7 +142,7 @@ class Lobby:
         return None
 
     def draw(self,screen,skin,mouse=(-1,-1)):
-        skin.heading(screen,'SKIRMISH',('RED ALERT 2' if self.edition=='ra2' else "YURI'S REVENGE")+'  /  LOCAL FFA')
+        skin.heading(screen,'SKIRMISH',('RED ALERT 2' if self.edition=='ra2' else "YURI'S REVENGE")+'  /  '+('COOPERATIVE' if self.values[5] else 'LOCAL FFA'))
         skin.well(screen,self.SEARCH)
         skin.text(screen,self.query or 'Search map, theater, filename...', (36,118),16,TEXT if self.query else MUTED,470)
         if self.search_active:pygame.draw.rect(screen,GOLD,self.SEARCH,1)
@@ -165,7 +166,7 @@ class Lobby:
                 owner,cell=roster[i];skin.image(screen,'flag_'+faction_of(owner).casefold(),(r.x+5,r.y+3,44,22))
                 color=owner_color(owner) or (200,200,200)
                 pygame.draw.rect(screen,color,(r.x+54,r.y+7,12,12))
-                skin.text(screen,('YOU' if i==0 else f'CPU {i}')+f'  /  WP {inverse[cell]}',(r.x+73,r.y+5),14,TEXT,165)
+                skin.text(screen,('YOU' if i==0 else 'CPU ALLY' if selection and owner==ally_owner(selection.setup) else f'CPU {i}')+f'  /  WP {inverse[cell]}',(r.x+73,r.y+5),14,TEXT,165)
             else:skin.text(screen,'CLOSED',(r.x+10,r.y+5),14,MUTED)
         skin.text(screen,self.display_name(self.current) if self.current else 'NO MATCHING MAPS',(540,109),20,GOLD,552)
         skin.well(screen,self.PREVIEW)
@@ -182,8 +183,9 @@ class Lobby:
             value=self.values[i]
             if i==1:value='Auto' if value is None else f'Waypoint {value}'
             if i==4:value=str(value).title()
+            if i==5:value='Enabled' if value else ('Off' if self.max_players>=3 else 'Requires 3+ starts')
             skin.text(screen,value,(r.x+409,r.centery),18,TEXT,206,True)
-        skin.text(screen,'Free-for-all  /  automatic colors and enemy factions',(540,643),14,MUTED,550)
+        skin.text(screen,'Team vision / separate economies' if self.values[5] else 'Free-for-all / automatic colors and enemy factions',(540,643),14,MUTED,550)
         if not selection and self.current:
             skin.text(screen,self.error or 'Not enough valid player slots',(540,663),14,RED,550)
         elif self.warnings:skin.text(screen,str(self.warnings[0]),(540,663),14,RED,550)

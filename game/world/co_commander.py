@@ -61,11 +61,12 @@ def _worker(requester, payload, result):
 
 
 class CoCommander:
-    def __init__(self, economy, *, requester=None, clock=monotonic, unshrouded=False):
+    def __init__(self, economy, *, requester=None, clock=monotonic, unshrouded=False, ally=None):
         self.economy = economy
         self.world = economy.world
         self.owner = self.world.player_owner
         self.unshrouded = unshrouded
+        self.ally=ally
         self.clock = clock
         if requester is None:
             from game.world.llm_commander import request_plan
@@ -157,15 +158,37 @@ class CoCommander:
         if units:
             options.append(Option('hold', f'Halt {len(units)} selected combat units',
                                   'Keep the selected squad in place and await orders.', 'hold'))
+        if self.ally is not None and self.ally.can_support():
+            options.append(Option('ally_support','Request allied defense for 20 seconds',
+                                  'Ask the independent AI teammate to prioritize friendly defense.',
+                                  'ally_support',self.ally))
         options.append(Option('observe', 'Observe; no orders',
                               'Wait for a better opportunity.', 'observe'))
         summary=self._statistics(contacts)
         summary.update(selected_combat=len(selected),
                        squads=[dict(name=s.name,role=s.role,count=len(s.members)) for s in self.squads],
                        choices=[dict(id=o.id,label=o.label,purpose=o.reason) for o in options])
-        self.outlook=self.memory.outlook(summary,can_scout=self.world.visibility is not None)
+        self.outlook=self.memory.outlook(summary,can_scout=self._can_scout())
         summary['strategy']=self.outlook.copy()
+        if self.ally is not None: summary['ally']=self.ally_status()
         return Briefing(units, tuple(_order(u) for u in units), tuple(options), summary, self.clock())
+
+    def ally_status(self):
+        if self.ally is None:
+            return None
+        name=self.ally.house.name.casefold()
+        return dict(available=self.ally.can_support(),
+                    units=sum(u.health>0 and u.owner.casefold()==name for u in self.world.units),
+                    buildings=sum(b.health>0 and b.owner.casefold()==name for b in self.world.buildings),
+                    support_seconds=round(self.ally.support_remaining,1))
+
+    def _can_scout(self):
+        vis=self.world.visibility
+        if vis is None:
+            return False
+        m=self.world.map
+        total=len(m.tiles) if m.tiles is not None else m.rows*m.cols
+        return len(vis.explored)<total or any(c not in vis.visible for c in self.memory.contacts)
 
     def _statistics(self,contacts):
         house=self.economy.player
@@ -182,19 +205,22 @@ class CoCommander:
             return
         contacts=self._contacts()
         observed={id(e) for e in contacts}
-        structures={(b.grid_x,b.grid_y) for b in self.world.buildings if id(b) in observed}
         vis=self.world.visibility
+        structures={(b.grid_x,b.grid_y) for b in self.world.buildings if id(b) in observed
+                    and (vis is None or (b.grid_x,b.grid_y) in vis.explored)}
         # Only previously remembered or actually seen structure cells.
         seen=vis.visible if vis is not None else set(self.memory.contacts) if self.unshrouded else set()
         data=self._statistics(contacts)
         self.memory.record(data,seen,structures)
-        self.outlook=self.memory.outlook(data,can_scout=vis is not None)
+        self.outlook=self.memory.outlook(data,can_scout=self._can_scout())
 
     def memory_snapshot(self):
         return self.memory.snapshot()
 
     def restore_memory(self,data):
-        self.memory=StrategyMemory.restore(data,self.world.map.contains)
+        vis=self.world.visibility
+        self.memory=StrategyMemory.restore(data,lambda c:self.world.map.contains(c) and
+            (c in vis.explored if vis is not None else self.unshrouded))
         self.outlook=None
 
     def _set_plan(self, briefing, option, source, reason=None):
@@ -220,6 +246,7 @@ class CoCommander:
                        f"Own units {data['own_units']}, buildings {data['own_buildings']} | "
                        f"Visible hostiles {data['visible_hostiles']}, base threats {data['visible_base_threats']}. Strategy: {data['strategy']['phase']}.")
         self.status = 'Current player-visible situation; no orders issued.'
+        if 'ally' in data: self.reason+=f" Ally: {data['ally']['units']} units, {data['ally']['buildings']} buildings."
 
     def _intent_options(self, briefing, intent, request=''):
         if intent == 'defend':
@@ -237,6 +264,8 @@ class CoCommander:
             if intent=='economy':
                 return [o for o in briefing.options if o.id in ('queue_power','queue_refinery','queue_harvester')]
             return [o for o in briefing.options if o.action=='queue']
+        if intent=='ally':
+            return [o for o in briefing.options if o.action=='ally_support']
         if intent=='scout':
             return [o for o in briefing.options if o.action=='scout']
         return []
@@ -256,7 +285,7 @@ class CoCommander:
             strategy=briefing.summary['strategy']
             choices=self._intent_options(briefing,strategy['intent'])
             option=choices[0] if choices else next(o for o in briefing.options if o.action=='observe')
-            self._set_plan(briefing,option,'Strategy: '+strategy['phase'],strategy['reason'])
+            self._set_plan(briefing,option,'Strategy: '+strategy['phase'],strategy['reason']+' Next: '+strategy['roadmap'][1]+'.')
             return
         choices = self._intent_options(briefing,intent,request)
         if choices:
@@ -265,7 +294,7 @@ class CoCommander:
             self.briefing = self.proposal = None
             self.source = 'LOCAL REQUEST'
             self.reason = ''
-            self.status = ('Try defend, attack, hold, produce, economy, scout, strategy or report.'
+            self.status = ('Try defend, attack, hold, produce, economy, scout, strategy, report or ally support.'
                            if intent == 'unknown' else 'No currently valid option for that request.')
 
     @property
@@ -356,6 +385,12 @@ class CoCommander:
             return False
         if option.action == 'observe':
             self.status = 'Observation acknowledged; no orders issued.'
+            return True
+        if option.action=='ally_support':
+            if option.target is not self.ally or not self.ally.request_support():
+                self.status='Ally is no longer available.'
+                return False
+            self.status='Ally acknowledged: defensive support requested.'
             return True
         if option.action == 'queue':
             spec = self.economy.specs.get(option.target.id.casefold())
