@@ -7,7 +7,7 @@
 **独立开源 RTS 引擎 · 原版资源兼容 · 面向未来的 Mod 创作**
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Alpha](https://img.shields.io/badge/development-RB16%20Alpha-BF573D)](docs/rb15-rb16.md)
+[![Alpha](https://img.shields.io/badge/development-RB17%20Alpha-BF573D)](docs/rb17-co-commander.md)
 [![CI](https://github.com/cookgreen/OpenCRS/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/OpenCRS/actions)
 
 [Windows 试玩版](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) · [快速试玩](#快速试玩) · [开发视频](https://www.youtube.com/@ckgndodocat) · [反馈问题](https://github.com/cookgreen/OpenCRS/issues/new) · [English](README.md)
@@ -23,6 +23,15 @@
 OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持玩家自行准备的部分原版游戏资源，面向自定义任务、MOD 和原创 RTS 开发。它不是原版 EXE 补丁或原版游戏的再发行。
 
 **现在已经可以加载原版 RA2 地图，建设基地、采矿、生产部队、与 AI 交战、保存与恢复游戏，并进入胜负结算。** 当前仍为 Windows Alpha，欢迎试玩和反馈。
+
+## RB17 — AI 副指挥官与大语言模型
+
+- 点击战斗 HUD 中的副指挥官按钮，或按 F7 打开面板。
+- 本地 AI 或可选 LLM 提供计划；玩家确认后执行一项经过引擎校验的战术或生产行动。
+- 可授权最多 16 名选中战斗单位加入本地基地防御，重新选中即可收回控制权。
+- 正常对局不需要联网或 API Key；LLM 请求失败或超时会回退为本地计划。
+
+[RB17 操作、模型配置与适用范围](docs/rb17-co-commander.md)。
 
 ## RB15 与 RB16 — 渲染性能和战斗连续性
 
@@ -53,7 +62,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 
 ## 快速试玩
 
-从 [Windows 构建页面](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS-RB16-Windows-x64 便携试玩包（下载 Actions 附件可能需要登录 GitHub）。
+从 [Windows 构建页面](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS Windows x64 便携试玩包（RB17 功能需 RB17 构建）（下载 Actions 附件可能需要登录 GitHub）。
 
 **第一步：** 完整解压试玩包，不要移动或删除其中的文件夹。
 
@@ -74,6 +83,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 | 暂停 | 遭遇战中 Esc / P |
 | 保存 | F5；从主菜单 Load Game 恢复 |
 | 调试信息 | F3 |
+| 副指挥官（RB17） | F7 打开；F8 本地、F9 LLM、F10 确认、F11 授权、F12 收回 |
 
 若启动失败，请检查 EXE 旁的 `OpenCRS-error.log`。请保留 `ordered_native.dll`、`_internal`、`data` 等文件与目录。
 

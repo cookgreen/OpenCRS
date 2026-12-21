@@ -27,12 +27,14 @@ git ls-files -- data config campaigns | ForEach-Object {
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $out 'assets/mix') | Out-Null
 Copy-Item LICENSE, README.md -Destination $out
+New-Item -ItemType Directory -Force -Path (Join-Path $out 'docs') | Out-Null
+Copy-Item docs/rb17-co-commander.md -Destination (Join-Path $out 'docs')
 Copy-Item (Join-Path $PSScriptRoot 'engine/rendering/ordered_native.dll') -Destination $out
 Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.png')
 Copy-Item -LiteralPath $icon -Destination (Join-Path $out 'OpenCRS.ico')
 if ((Get-FileHash -LiteralPath (Join-Path $out 'crs-logo.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Packaged logo integrity check failed' }
 @'
-OpenCRS RB14-V.72 Alpha - Windows x64 portable player
+OpenCRS RB17 Alpha - Windows x64 portable player
 
 1. Extract the entire ZIP into a writable folder.
 2. Copy your legally acquired ra2.mix, language.mix and multi.mix into assets/mix.
@@ -45,6 +47,9 @@ No additional installation required. Original proprietary game files are not
 included. This is an unsigned early Alpha; download only from our official page.
 If startup fails, check OpenCRS-error.log if present.
 Ordered RLE is the default renderer, now with native C acceleration.
+F7: Co-Commander; F8: local plan; F9: optional LLM; F10: approve.
+F11 delegates selected combat units to local defense; F12 releases all.
+Offline play needs no API key. See README.md for the configuration guide.
 '@ | Set-Content -Encoding utf8 (Join-Path $out 'START-HERE.txt')
 # Keep a text marker so ZIP archives preserve the optional assets folder.
 'Place only your own legally acquired game archives here, or select the installation at startup.' | Set-Content -Encoding utf8 (Join-Path $out 'assets/mix/README.txt')

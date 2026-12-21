@@ -37,6 +37,8 @@ from engine.rendering.frame_telemetry import FrameTelemetry
 from engine.radar import RadarRenderer
 from game.world.match_session import MatchSession
 from game.ui.match_overlay import MatchOverlay
+from game.world.co_commander import CoCommander
+from game.ui.co_commander_panel import CoCommanderPanel
 
 class EngineCore:
     def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix',
@@ -211,6 +213,8 @@ class EngineCore:
         self.result='playing'
         self.match=None
         self.match_overlay=None
+        self.co_commander=None
+        self.co_panel=None
         self.exit_action='quit'
         if self.stock_skirmish:
             self.opponents=[owner for owner,_ in roster[1:]]
@@ -224,6 +228,8 @@ class EngineCore:
             world.visibility=world.intelligence.for_owner(world.player_owner)
             self.match=MatchSession(world.player_owner,tuple(self.opponents))
             self.match_overlay=MatchOverlay(self.assets)
+            self.co_commander=CoCommander(self.game_state)
+            self.co_panel=CoCommanderPanel()
         if not self.stock_skirmish and self.map_data is not None:
             from game.world.campaign import create_campaign_session
             campaign = create_campaign_session(self.map_data,self.game_state)
@@ -309,7 +315,10 @@ class EngineCore:
     def handle_events(self):
         """Dispatch UI events before world commands, using event coordinates."""
         viewport=self.viewport_rect()
+        co=getattr(self,'co_commander',None)
+        panel=getattr(self,'co_panel',None)
         for event in pygame.event.get():
+            if co is not None: co.reclaim_selected()
             pos = getattr(event, "pos", pygame.mouse.get_pos())
             if event.type == pygame.QUIT:
                 self.running = False
@@ -323,6 +332,7 @@ class EngineCore:
                 self.sidebar_ui.cancel_pointer()
                 self.debug_ui.cancel_pointer()
                 if self.match_overlay is not None: self.match_overlay.cancel_pointer()
+                if panel is not None: panel.cancel_pointer()
                 continue
             if event.type == pygame.KEYDOWN and event.key == pygame.K_F5 and self.match is not None:
                 from game.world.retail_checkpoint import save_engine
@@ -356,6 +366,7 @@ class EngineCore:
                 if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p):
                     self.match.toggle_pause()
                     self.match_overlay.cancel_pointer()
+                    if panel is not None: panel.cancel_pointer()
                     self.drag_start = None
                     self.right_drag_start = None
                     self.right_dragging = False
@@ -363,6 +374,17 @@ class EngineCore:
                     self.sidebar_ui.cancel_pointer()
                     self.debug_ui.cancel_pointer()
                     self.game_state.cancel_action()
+                    continue
+            if panel is not None and self.match.active:
+                consumed, action=panel.event(event,viewport)
+                if consumed:
+                    if event.type in (pygame.MOUSEBUTTONDOWN,pygame.MOUSEBUTTONUP):
+                        self.drag_start=self.right_drag_start=None
+                        self.right_dragging=False
+                        self.camera.end_drag()
+                        self.sidebar_ui.cancel_pointer()
+                        self.debug_ui.cancel_pointer()
+                    panel.perform_action(action,co)
                     continue
             if event.type==pygame.MOUSEBUTTONDOWN and event.button==3 and viewport.collidepoint(pos):
                 # RA2-style right-button drag pans; a short click still issues/cancels.
@@ -472,7 +494,8 @@ class EngineCore:
 
         mouse_pos = pygame.mouse.get_pos()
         hovered = (self.sidebar_ui.contains_point(mouse_pos)
-                   or self.debug_ui.contains_point(mouse_pos))
+                   or self.debug_ui.contains_point(mouse_pos)
+                   or (panel is not None and panel.contains(mouse_pos,viewport)))
         return mouse_pos, hovered
 
     def selection_rect(self, pos):
@@ -510,6 +533,8 @@ class EngineCore:
                         if any(e.health>0 and e.owner.casefold()==ai.house.name.casefold()
                                for e in self.game_world.units+self.game_world.buildings):
                             ai.update(min(dt,.1))
+                    co=getattr(self,'co_commander',None)
+                    if co is not None: co.update(min(dt,.1))
                     self.result = self.match.advance(self.game_world,0.0)
             self.perf_detail['AI']=self.perf_detail.get('AI',0)+(perf_counter()-t)*1000
         self.sidebar_ui.update(dt, self.game_state)
@@ -570,6 +595,9 @@ class EngineCore:
                                      self.viewport_rect())
 
         radar_end=perf_counter()
+        panel=getattr(self,'co_panel',None)
+        if panel is not None and self.match.active:
+            panel.draw(self.screen,self.viewport_rect(),self.co_commander)
         if self.match is not None and self.match.choices():
             self.match_overlay.draw(self.screen,self.match,self.game_world,self.game_state)
         pygame.display.flip()
@@ -611,6 +639,8 @@ class EngineCore:
         return self.exit_action
 
     def close(self):
+        co=getattr(self,'co_commander',None)
+        if co is not None: co.close()
         try:
             self.assets.close()
         finally:

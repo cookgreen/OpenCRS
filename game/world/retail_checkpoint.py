@@ -377,6 +377,8 @@ def restore(engine,data):
     e.cancel_action()
     w.shots.clear()
     engine.sidebar_ui.update(0,e)
+    co=getattr(engine,'co_commander',None)
+    if co is not None: co.reset()
 
 
 def save_engine(path,engine):

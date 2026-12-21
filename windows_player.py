@@ -83,9 +83,26 @@ def self_test():
                 assert Button("test", 0, 0, 100, 30).font is not None
                 assert Label("test", 0, 0, 100, 30, "Text", "left", 16).font is not None
                 assert font_manager._system_fonts_failed
+        # RB17 must work offline in the frozen runtime without retail assets.
+        from game.skirmish_demo import create_match
+        from game.world.co_commander import CoCommander
+        from game.ui.co_commander_panel import CoCommanderPanel
+        from game.world.llm_commander import request_plan
+        _,economy=create_match()
+        co=CoCommander(economy,unshrouded=True)
+        try:
+            co.local_plan()
+            assert co.proposal.id=='queue_power'
+            panel=CoCommanderPanel()
+            panel.open=True
+            surface=pygame.Surface((850,700))
+            panel.draw(surface,surface.get_rect(),co)
+            assert callable(request_plan)
+        finally:
+            co.close()
     finally:
         pygame.quit()
-    print("OpenCRS packaged runtime and font crash regression passed.")
+    print("OpenCRS packaged runtime, font crash regression and RB17 offline plan passed.")
 
 def run():
     os.chdir(ROOT)

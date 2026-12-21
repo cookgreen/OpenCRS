@@ -1,0 +1,158 @@
+"""Original, non-modal tactical co-commander overlay with keyboard and mouse controls."""
+import pygame
+from engine.font_manager import get_font
+
+KEYS = {
+    pygame.K_F7: 'toggle', pygame.K_F8: 'local', pygame.K_F9: 'online',
+    pygame.K_F10: 'approve', pygame.K_F11: 'delegate', pygame.K_F12: 'release',
+}
+BUTTONS = (
+    ('local', 'F8  LOCAL PLAN'), ('online', 'F9  LLM PLAN'),
+    ('approve', 'F10  APPROVE'), ('delegate', 'F11  DELEGATE'),
+    ('release', 'F12  RELEASE ALL'), ('toggle', 'F7  CLOSE'),
+)
+
+
+class CoCommanderPanel:
+    def __init__(self):
+        self.open = False
+        self.pressed = None
+        self.font = get_font('arial', 14)
+        self.heading = get_font('arial', 19, bold=True)
+
+    def cancel_pointer(self):
+        self.pressed = None
+
+    def layout(self, viewport):
+        width = min(440, max(1, viewport.width - 20))
+        height = min(278, max(1, viewport.height - 20))
+        rect = pygame.Rect(viewport.x + 10, viewport.y + 10, width, height)
+        buttons = {}
+        # Two columns, three rows; retain room for status/plan text above.
+        button_h = min(27, max(1, (height-10)//5))
+        button_w = max(1, (width-30)//2)
+        for i, (action, _) in enumerate(BUTTONS):
+            buttons[action] = pygame.Rect(rect.x + 10 + (i%2)*(button_w+10),
+                rect.bottom - 10 - 3*(button_h+4) + (i//2)*(button_h+4),
+                button_w, button_h)
+        return rect, buttons
+
+    def hint_rect(self, viewport):
+        width=min(254,max(1,viewport.width-20))
+        return pygame.Rect(viewport.right-width-8,viewport.y+6,width,24)
+
+    def contains(self, pos, viewport):
+        return (self.layout(viewport)[0] if self.open else self.hint_rect(viewport)).collidepoint(pos)
+
+    def event(self, event, viewport):
+        """Return (consumed, action); buttons commit only on matching release."""
+        if event.type == pygame.KEYDOWN and event.key in KEYS:
+            action = KEYS[event.key]
+            if action == 'toggle' or self.open:
+                self.cancel_pointer()
+                return True, action
+        if event.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+            return False, None
+        if self.open:
+            rect, buttons = self.layout(viewport)
+        else:
+            rect = self.hint_rect(viewport)
+            buttons = {'toggle':rect}
+        inside = rect.collidepoint(event.pos)
+        if event.type == pygame.MOUSEMOTION:
+            return inside or self.pressed is not None, None
+        if event.button != 1:
+            return inside, None
+        action = next((key for key, r in buttons.items() if r.collidepoint(event.pos)), None)
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            self.pressed = action
+            return inside, None
+        pressed = self.pressed
+        self.cancel_pointer()
+        return inside or pressed is not None, action if action and pressed == action else None
+
+    def perform_action(self, action, controller):
+        if not action or not self.enabled(action, controller):
+            return
+        if action == 'toggle':
+            self.open = not self.open
+            return
+        getattr(controller, {'local':'local_plan', 'online':'online_plan',
+                             'approve':'approve', 'delegate':'delegate_selected',
+                             'release':'release_all'}[action])()
+
+    def enabled(self, action, controller):
+        if action == 'approve':
+            return controller.proposal is not None
+        if action == 'online':
+            return not controller.pending
+        if action == 'release':
+            return bool(controller.delegated)
+        return True
+
+    def _text(self, surface, value, x, y, width, color, lines=1, font=None):
+        font = font or self.font
+        words = str(value).split()
+        rows = []
+        row = ''
+        for word in words:
+            # Untrusted response text may include one very long token.
+            while word and font.size(word)[0] > width:
+                word = word[:-1]
+            candidate = (row + ' ' + word).strip()
+            if row and font.size(candidate)[0] > width:
+                rows.append(row)
+                row = word
+            else:
+                row = candidate
+        if row:
+            rows.append(row)
+        for i, line in enumerate(rows[:lines]):
+            if i == lines-1 and len(rows) > lines:
+                while line and font.size(line+'...')[0] > width:
+                    line = line[:-1]
+                line += '...'
+            surface.blit(font.render(line, True, color), (x, y+i*font.get_linesize()))
+
+    def draw(self, surface, viewport, controller):
+        previous = surface.get_clip()
+        surface.set_clip(previous.clip(viewport))
+        try:
+            if not self.open:
+                label = 'F7  CO-COMMANDER'
+                if controller.delegated:
+                    label += f'  |  {len(controller.delegated)} delegated'
+                r = self.hint_rect(viewport)
+                pygame.draw.rect(surface, (15, 29, 40), r, border_radius=3)
+                pygame.draw.rect(surface, (68, 134, 148), r, 1, border_radius=3)
+                self._text(surface,label,r.x+6,r.y+4,max(1,r.w-12),(180,225,232))
+                return
+            rect, buttons = self.layout(viewport)
+            pygame.draw.rect(surface, (15, 29, 40), rect, border_radius=5)
+            pygame.draw.rect(surface, (68, 134, 148), rect, 1, border_radius=5)
+            x, y, width = rect.x+10, rect.y+8, max(1, rect.w-20)
+            self._text(surface, 'CO-COMMANDER', x, y, width, (170, 234, 236), font=self.heading)
+            self._text(surface, f'{len(controller.delegated)} delegated | Select to reclaim control',
+                       x, y+26, width, (162, 185, 196))
+            self._text(surface, controller.source or 'LOCAL / OPTIONAL LLM', x, y+48,
+                       width, (95, 210, 193))
+            self._text(surface, controller.proposal.label if controller.proposal else controller.status,
+                       x, y+68, width, (240, 244, 246), lines=2)
+            if controller.proposal:
+                self._text(surface, controller.reason, x, y+104, width, (190, 210, 218), lines=2)
+                self._text(surface, controller.status, x, y+139, width, (131, 186, 197), lines=1)
+            else:
+                self._text(surface, 'LLM sends visible game summary only on request.',
+                           x, y+108, width, (162, 185, 196), lines=2)
+            mouse = pygame.mouse.get_pos()
+            for action, label in BUTTONS:
+                r = buttons[action]
+                enabled = self.enabled(action, controller)
+                color = ((47, 103, 105) if action == 'approve' else (31, 60, 74)) if enabled else (25, 36, 43)
+                if enabled and r.collidepoint(mouse):
+                    color = (55, 107, 118) if self.pressed != action else (24, 77, 82)
+                pygame.draw.rect(surface, color, r, border_radius=3)
+                self._text(surface, label, r.x+6, r.y+max(0, (r.h-self.font.get_height())//2),
+                           max(1, r.w-12), (233, 242, 245) if enabled else (112, 133, 143))
+        finally:
+            surface.set_clip(previous)

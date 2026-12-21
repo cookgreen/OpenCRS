@@ -1,0 +1,364 @@
+"""RB17: player-scoped, opt-in RTS co-commander.
+
+A provider chooses an offered plan ID, never a script, coordinate or unit ID.
+Only the simulation thread reads/mutates the world. Online requests are explicit.
+"""
+from dataclasses import dataclass, field
+from queue import Empty, Queue
+from threading import Thread
+from time import monotonic
+from types import SimpleNamespace
+
+from game.world.combat import available_weapons, distance, hostile
+from game.world.stock_scenario import PROFILES
+
+MAX_SQUAD = 16
+MAX_CONTACTS = 4
+PLAN_TTL = 30.0
+ONLINE_TIMEOUT = 10.0
+DEMO_PROFILE = dict(power='POWER', refinery='REFINERY', barracks='BARRACKS',
+                    factory='FACTORY', radar='RADAR', infantry='RIFLE',
+                    harvester='HARVESTER', tank='TANK')
+
+
+@dataclass(frozen=True)
+class Option:
+    id: str
+    label: str
+    reason: str
+    action: str
+    target: object = field(default=None, repr=False, compare=False)
+    cost: int = 0
+
+
+@dataclass(frozen=True)
+class Briefing:
+    units: tuple
+    orders: tuple
+    options: tuple
+    summary: dict
+    created: float
+
+
+def _order(unit):
+    return (id(unit.attack_target), id(unit.capture_target), unit.goal)
+
+
+def _kind(entity):
+    spec = getattr(entity, 'unit_type', None) or getattr(entity, 'build_spec', None)
+    return str(getattr(spec, 'id', getattr(entity, 'kind', 'contact')))[:32]
+
+
+def _worker(requester, payload, result):
+    # No world, game state, widgets or controller are passed into this thread.
+    try:
+        result.put((True, requester(payload)))
+    except Exception:
+        # API exceptions may contain secrets or remote response bodies.
+        result.put((False, None))
+
+
+class CoCommander:
+    def __init__(self, economy, *, requester=None, clock=monotonic, unshrouded=False):
+        self.economy = economy
+        self.world = economy.world
+        self.owner = self.world.player_owner
+        self.unshrouded = unshrouded
+        self.clock = clock
+        if requester is None:
+            from game.world.llm_commander import request_plan
+            requester = request_plan
+        self.requester = requester
+        self.briefing = None
+        self.proposal = None
+        self.reason = ''
+        self.source = ''
+        self.status = 'Select combat units, or ask for production advice.'
+        self.delegated = {}
+        self._defense_elapsed = 0.0
+        self._job = None
+        self._closed = False
+
+    def _combat(self, unit):
+        return (self.world.controllable(unit) and bool(unit.weapons)
+                and not getattr(unit, 'engineer', False)
+                and getattr(unit, 'kind', '').upper() != 'HARVESTER')
+
+    def _selected(self):
+        return tuple(u for u in self.world.units if u.selected and self._combat(u))
+
+    def _visible_enemy(self, entity):
+        vis = self.world.visibility
+        return (entity.health > 0
+                and hostile(SimpleNamespace(owner=self.owner), entity, self.world.allies)
+                and (vis.sees(entity) if vis is not None else self.unshrouded))
+
+    def _contacts(self):
+        return [e for e in self.world.units + self.world.buildings if self._visible_enemy(e)]
+
+    def _near_base(self, target):
+        return any(b.health > 0 and b.owner.casefold() == self.owner.casefold()
+                   and distance(target, b) <= 6 for b in self.world.buildings)
+
+    def _production(self):
+        """At most one affordable, currently available item per category."""
+        self.economy.sync()
+        house = self.economy.player
+        profile = PROFILES.get(self.owner, DEMO_PROFILE if self.owner == 'Player' else {})
+        owned = {b.build_spec.id.casefold() for b in house.buildings}
+        harvesters = any(u.health > 0 and u.owner.casefold() == self.owner.casefold()
+                         and getattr(u, 'kind', '').upper() == 'HARVESTER' for u in self.world.units)
+        keys = ['power', 'refinery', 'barracks', 'factory', 'radar', 'infantry',
+                'harvester' if not harvesters else 'tank', 'tank']
+        options = []
+        for key in keys:
+            identifier = profile.get(key)
+            spec = self.economy.specs.get(identifier.casefold()) if identifier else None
+            if not spec or house.queues.get(spec.category) or house.eligibility(spec):
+                continue
+            if any(o.target.category == spec.category for o in options):
+                continue
+            if spec.category == 'building' and spec.id.casefold() in owned and not (key == 'power' and not house.powered):
+                continue
+            policy = house.production_policy
+            cost = policy.quote(spec)[0] if policy is not None else spec.cost
+            if cost > house.credits or cost < 0:
+                continue
+            options.append(Option('queue_' + key, 'Queue ' + spec.id + f' ({cost} credits)',
+                                  'Expand or reinforce using the normal production queue.',
+                                  'queue', spec, cost))
+        return options
+
+    def _make_briefing(self):
+        selected = self._selected()
+        # More than MAX_SQUAD never means implicit control of a subset.
+        units = selected if len(selected) <= MAX_SQUAD else ()
+        contacts = self._contacts()
+        options = []
+        if units:
+            compatible = [e for e in contacts if any(available_weapons(u, e) for u in units)]
+            compatible.sort(key=lambda e: (not self._near_base(e),
+                                            min(distance(u, e) for u in units)))
+            for i, e in enumerate(compatible[:MAX_CONTACTS]):
+                defenders = sum(bool(available_weapons(u, e)) for u in units)
+                cell = (round(e.grid_x), round(e.grid_y))
+                options.append(Option(f'engage_{i}', f"Engage {_kind(e)} at {cell} ({defenders} unit{'s' if defenders!=1 else ''})",
+                                      'Intercept a visible threat near our base.' if self._near_base(e)
+                                      else 'Attack a currently visible contact with compatible units.',
+                                      'engage', e))
+        options.extend(self._production())
+        if units:
+            options.append(Option('hold', f'Halt {len(units)} selected combat units',
+                                  'Keep the selected squad in place and await orders.', 'hold'))
+        options.append(Option('observe', 'Observe; no orders',
+                              'Wait for a better opportunity.', 'observe'))
+        house = self.economy.player
+        # Aggregates and explicitly visible contacts only; no enemy economy,
+        # map file, player identity, hidden coordinates, or save data.
+        summary = dict(credits=house.credits, power_output=house.power_output,
+                       power_drain=house.power_drain,
+                       own_units=sum(self.world.controllable(u) for u in self.world.units),
+                       own_buildings=sum(b.health > 0 and b.owner.casefold() == self.owner.casefold()
+                                         for b in self.world.buildings),
+                       selected_combat=len(selected),
+                       visible_hostiles=len(contacts),
+                       visible_base_threats=sum(self._near_base(e) for e in contacts),
+                       choices=[dict(id=o.id, label=o.label, purpose=o.reason) for o in options])
+        return Briefing(units, tuple(_order(u) for u in units), tuple(options), summary, self.clock())
+
+    def _set_plan(self, briefing, option, source, reason=None):
+        self.briefing = briefing
+        self.proposal = option
+        self.reason = reason or option.reason
+        self.source = source
+        self.status = (f'Select at most {MAX_SQUAD} combat units for squad orders.'
+                       if briefing.summary['selected_combat'] > MAX_SQUAD
+                       else 'Review and approve, or request a new plan.')
+
+    def _local(self, briefing, source='Local'):
+        # The offered option order prioritizes visible base threats, then
+        # compatible contacts, useful affordable production, halt, observe.
+        self._set_plan(briefing, briefing.options[0], source)
+
+    def local_plan(self):
+        if self._closed:
+            return
+        self._local(self._make_briefing())
+
+    @property
+    def pending(self):
+        return self._job is not None and self._job[0] is self.briefing and self.proposal is None
+
+    def online_plan(self):
+        if self._closed:
+            return
+        if self._job is not None:
+            self.status = 'Previous online request still finishing; use Local Plan.'
+            return
+        briefing = self._make_briefing()
+        queue = Queue(maxsize=1)
+        self._job = (briefing, queue, self.clock())
+        self.briefing = briefing
+        self.proposal = None
+        self.reason = ''
+        self.source = 'LLM'
+        self.status = 'Sending visible game summary to configured endpoint...'
+        thread = Thread(target=_worker, args=(self.requester, briefing.summary, queue),
+                        daemon=True, name='opencrs-co-commander')
+        try:
+            thread.start()
+        except RuntimeError:
+            self._job = None
+            self._local(briefing, 'Local fallback')
+
+    def poll(self):
+        if self._job is None or self._closed:
+            return
+        briefing, queue, started = self._job
+        current = self.briefing is briefing and self.proposal is None
+        try:
+            ok, answer = queue.get_nowait()
+        except Empty:
+            if current and self.clock() - started >= ONLINE_TIMEOUT:
+                self._local(self._make_briefing(), 'Local fallback (timeout)')
+            return
+        self._job = None
+        if not current:
+            return
+        if self.clock() - started >= ONLINE_TIMEOUT:
+            self._local(self._make_briefing(), 'Local fallback (timeout)')
+            return
+        if (ok and isinstance(answer, dict) and set(answer) == {'choice', 'reason'}
+                and type(answer['choice']) is str and type(answer['reason']) is str
+                and len(answer['reason']) <= 240):
+            option = next((o for o in briefing.options if o.id == answer['choice']), None)
+            reason = ' '.join(''.join(c for c in answer['reason'][:240] if c.isprintable()).split())
+            if option is not None and reason:
+                self._set_plan(briefing, option, 'LLM', reason)
+                return
+        self._local(self._make_briefing(), 'Local fallback (unavailable or invalid)')
+
+    def _fresh_squad(self, briefing):
+        current = self._selected()
+        return (bool(briefing.units) and tuple(map(id, current)) == tuple(map(id, briefing.units))
+                and tuple(_order(u) for u in current) == briefing.orders)
+
+    def _engage(self, unit, target):
+        unit.attack_target = target
+        unit.capture_target = None
+        unit.stop()
+        unit.chase_retry = 0.0
+
+    def approve(self):
+        """Single-use confirmation, revalidated against the current world."""
+        briefing, option = self.briefing, self.proposal
+        if self._closed or not briefing or not option:
+            self.status = 'No plan to approve.'
+            return False
+        self.briefing = self.proposal = None
+        self.reason = self.source = ''
+        if self.clock() - briefing.created > PLAN_TTL:
+            self.status = 'Plan expired. Request a new one.'
+            return False
+        if option.action == 'observe':
+            self.status = 'Observation acknowledged; no orders issued.'
+            return True
+        if option.action == 'queue':
+            spec = self.economy.specs.get(option.target.id.casefold())
+            self.economy.sync()
+            house = self.economy.player
+            queue_available = spec is option.target and not house.queues.get(spec.category) and not house.eligibility(spec)
+            price = (house.production_policy.quote(spec)[0] if queue_available and house.production_policy
+                     else spec.cost if queue_available else -1)
+            if not queue_available or price != option.cost or not 0 <= price <= house.credits:
+                self.status = 'Production changed. Request a new plan.'
+                return False
+            if not self.economy.enqueue(spec.id):
+                self.status = 'Production rejected by normal game rules.'
+                return False
+            self.status = 'Approved: ' + option.label
+            return True
+        if not self._fresh_squad(briefing):
+            self.status = 'Selection or orders changed. Request a new plan.'
+            return False
+        if option.action == 'engage':
+            target = option.target
+            if (not any(e is target for e in self.world.units + self.world.buildings)
+                    or not self._visible_enemy(target)):
+                self.status = 'Contact lost. Request a new plan.'
+                return False
+            units = [u for u in briefing.units if available_weapons(u, target)]
+            if not units:
+                self.status = 'No compatible units remain.'
+                return False
+            for u in units:
+                self._engage(u, target)
+        elif option.action == 'hold':
+            for u in briefing.units:
+                u.attack_target = u.capture_target = None
+                u.stop()
+        else:
+            self.status = 'Unsupported plan.'
+            return False
+        self.status = 'Approved: ' + option.label
+        return True
+
+    def delegate_selected(self):
+        if self._closed:
+            return False
+        units = self._selected()
+        if not units or len(set(self.delegated) | {id(u) for u in units}) > MAX_SQUAD:
+            self.status = f'Select 1-{MAX_SQUAD} combat units (maximum delegated squad).'
+            return False
+        for u in units:
+            self.delegated[id(u)] = u
+            u.selected = False
+        self.status = 'Delegated to local defense. Reselect units to reclaim.'
+        return True
+
+    def release_all(self):
+        self.delegated.clear()
+        self.status = 'Delegation ended; existing orders remain.'
+
+    def reclaim_selected(self):
+        for key, unit in list(self.delegated.items()):
+            if unit.selected:
+                del self.delegated[key]
+
+    def update(self, dt):
+        if self._closed:
+            return
+        self.poll()
+        if not self.delegated:
+            return
+        live = {id(u): u for u in self.world.units}
+        # Manual selection immediately revokes permission before any AI order.
+        for key, u in list(self.delegated.items()):
+            if live.get(key) is not u or not self._combat(u) or u.selected:
+                del self.delegated[key]
+        self._defense_elapsed += max(0.0, dt)
+        if self._defense_elapsed < 1.0 or not self.delegated:
+            return
+        self._defense_elapsed %= 1.0
+        threats = [e for e in self._contacts() if self._near_base(e)]
+        for u in self.delegated.values():
+            # Respect existing movement, attacks and any other order.
+            if u.attack_target is not None or u.capture_target is not None or u.movement.path or u.goal is not None:
+                continue
+            targets = [e for e in threats if available_weapons(u, e)]
+            if targets:
+                self._engage(u, min(targets, key=lambda e: distance(u, e)))
+
+    def reset(self):
+        """A restored checkpoint carries game orders, not permissions or plans."""
+        self.delegated.clear()
+        self.briefing = self.proposal = None
+        self.reason = self.source = ''
+        self._defense_elapsed = 0.0
+        self.status = 'Select combat units, or ask for production advice.'
+        # An in-flight result is detached. Keep its slot until it completes.
+
+    def close(self):
+        self.reset()
+        self._closed = True
+        self._job = None
