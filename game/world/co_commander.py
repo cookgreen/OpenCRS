@@ -181,6 +181,24 @@ class CoCommander:
             summary['operations']=self.operations.summary()
         return Briefing(units, tuple(_order(u) for u in units), tuple(options), summary, self.clock())
 
+    def command_ally(self, mode, pos=None):
+        """Validate a player-selected target using the existing fog-of-war boundary."""
+        if self.ally is None or not self.ally.can_support():
+            return False
+        if mode in ("guard","plan"):
+            if pos is None:
+                return False
+            cell=self.world.map.screen_to_grid(*pos)
+            return self.ally.request_directive(mode,cell=cell)
+        if mode=="strike":
+            target=self.world.enemy_at(pos) if pos is not None else None
+            if target is None or not self._visible_enemy(target):
+                return False
+            return self.ally.request_directive(mode,target=target)
+        if mode=="aid":
+            return self.ally.request_support()
+        return self.ally.request_directive(mode)
+
     def ally_status(self):
         if self.ally is None:
             return None
@@ -188,7 +206,8 @@ class CoCommander:
         return dict(available=self.ally.can_support(),
                     units=sum(u.health>0 and u.owner.casefold()==name for u in self.world.units),
                     buildings=sum(b.health>0 and b.owner.casefold()==name for b in self.world.buildings),
-                    support_seconds=round(self.ally.support_remaining,1))
+                    support_seconds=round(self.ally.support_remaining,1),
+                    directive=self.ally.directive, launched=self.ally.directive_launched)
 
     def _can_scout(self):
         vis=self.world.visibility

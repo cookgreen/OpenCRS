@@ -129,7 +129,7 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
         for event in pygame.event.get():
             co.reclaim_selected()
             if event.type==pygame.WINDOWFOCUSLOST:
-                co_panel.cancel_pointer(); co_panel.blur()
+                co_panel.cancel_pointer(); co_panel.cancel_target(); co_panel.blur()
             if result=='playing':
                 consumed, action=co_panel.event(event,viewport)
                 if consumed:
@@ -151,7 +151,7 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
                     co.close()
                     co=CoCommander(economy,unshrouded=not settings.extended)
                     co_panel.open=False
-                    co_panel.cancel_pointer(); co_panel.blur()
+                    co_panel.cancel_pointer(); co_panel.cancel_target(); co_panel.blur()
                     result=match_result(world,'Player','Computer')
                     economy.message='Checkpoint loaded'
                     drag=None
@@ -164,7 +164,7 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
                 co.close()
                 co=CoCommander(economy,unshrouded=not settings.extended)
                 co_panel.open=False
-                co_panel.cancel_pointer(); co_panel.blur()
+                co_panel.cancel_pointer(); co_panel.cancel_target(); co_panel.blur()
                 result='playing'
                 drag=None
                 accumulator=0.0

@@ -49,6 +49,7 @@ def self_test():
     assert sha256((ROOT / "crs-logo.png").read_bytes()).hexdigest() == "c2e5d734a206870e78f1a389bb595ff39e02c1b668c807eae9356639620fb982"
     assert (ROOT / "OpenCRS.ico").is_file()
     assert (ROOT / "data" / "sidebar_sov.py").is_file()
+    assert (ROOT / "data" / "co_commander_portrait.jpg").is_file()
     ET.parse(ROOT / "data" / "sidebar_sov.xml")
     from engine.rendering.native_ordered import backend,PreparedRender,render_jobs
     from engine.rendering.ordered_scene import IndexedPose

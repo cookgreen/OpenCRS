@@ -38,10 +38,10 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 
 ### AI Co-Commander
 
-- Press **F7** to open the Co-Commander and enter a short English or Chinese request.
+- The upper-left commander portrait keeps allied status and quick commands visible: **AUTO**, **HOLD** a position, **PLAN** an attack area, **STRIKE** a visible enemy, or request defensive **AID**. Select targets on the battlefield; Esc or right-click cancels target selection. **DETAIL / F7** opens the command and staff controls.
 - Request a local tactical, scouting or production plan; optionally request an LLM proposal and approve it yourself.
 - Delegate selected combat units to four squads for defense, assault, reconnaissance or reserve duties. Reselect units to reclaim control.
-- Enable **Staff** to let the offline economy, intelligence, tactics and strategy officers coordinate AUTO squads. The compact panel docks beside the sidebar; **Detail** expands the full report and F7 or X minimizes it without revoking authority. Choose a doctrine and optionally grant a limited production budget or allow staff-owned logistics.
+- Enable **Staff** to let the offline economy, intelligence, tactics and strategy officers coordinate AUTO squads. The report expands beneath the portrait only when requested; F7 or X minimizes it without revoking authority. Choose a doctrine and optionally grant a limited production budget or allow staff-owned logistics.
 - Enable an independent AI ally on supported skirmish maps with at least three start positions. Allies share vision and have separate economies.
 - Normal play works offline without an API key; online requests are never automatic.
 

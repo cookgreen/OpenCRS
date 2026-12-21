@@ -56,8 +56,8 @@ class PanelTests(unittest.TestCase):
         vp=pygame.Rect(0,0,856,768)
         r,buttons=self.panel.layout(vp)
         self.assertLessEqual(r.w*r.h,0.5*440*460)
-        self.assertEqual(r.right,vp.right-10)
-        self.assertFalse(self.panel.contains((10,100),vp))
+        self.assertEqual(r.left,vp.left+10)
+        self.assertFalse(self.panel.contains((500,100),vp))
         for a,b in buttons.items():
             self.assertTrue(r.contains(b),a)
             for k,v in buttons.items():

@@ -8,6 +8,7 @@ from game.world.combat import hostile, distance, available_weapons
 from game.world.ai_teams import TeamDirector
 from parsers.ini_parser import IniParser
 from math import isfinite
+from itertools import islice
 
 PROFILES={
     'Soviet': dict(country='Russians',yard='NACNST',power='NAPOWR',barracks='NAHAND',
@@ -95,6 +96,11 @@ class StockAI:
         self.attack_size=attack_size
         self.support_owner=support_owner
         self.support_remaining=0.0
+        self.directive="auto"
+        self.directive_cell=None
+        self.directive_target=None
+        self.directive_launched=False
+        self._new_directive=False
         self.elapsed=0
         self.raiding=False
         self.scout_cursor=0
@@ -123,7 +129,85 @@ class StockAI:
         """Player may request a temporary independent defensive posture."""
         if not self.can_support():
             return False
+        self.request_directive("auto")
         self.support_remaining=SUPPORT_DURATION
+        return True
+
+    def request_directive(self, mode, cell=None, target=None):
+        """Explicit player orders for an independent allied house only."""
+        if not self.can_support() or mode not in ("auto","guard","plan","strike"):
+            return False
+        w=self.world
+        if mode in ("guard","plan") and (cell is None or not w.map.contains(cell)):
+            return False
+        if mode=="strike":
+            if (target is None or not any(target is e for e in w.units+w.buildings)
+                or target.health<=0 or not hostile(SimpleNamespace(owner=self.house.name),target,w.allies)
+                or w.intelligence is not None and not w.intelligence.sees(self.house.name,target)):
+                return False
+        self.directive=mode
+        self.directive_cell=cell if mode in ("guard","plan") else None
+        self.directive_target=target if mode=="strike" else None
+        self.directive_launched=False
+        self.support_remaining=0.0
+        self._new_directive=True
+        return True
+
+    def _dispatch_directive(self, fighters, enemies, threats):
+        """Respond to commands without commandeering the player's or scripted teams' units."""
+        w=self.world
+        if self._new_directive:
+            for u in fighters:
+                u.attack_target=None
+                u.stop()
+            self._new_directive=False
+        if self.directive=="auto":
+            return False
+        if self.directive=="strike":
+            if not any(self.directive_target is v for v in enemies):
+                # An unseen contact cannot be followed using hidden world state.
+                self.request_directive("auto")
+                for u in fighters:
+                    u.attack_target=None
+                    u.stop()
+                return True
+            targets=[self.directive_target]
+        else:
+            if self.directive=="plan" and len(fighters)>=self.attack_size:
+                self.directive_launched=True
+            if self.directive=="plan" and not self.directive_launched:
+                targets=threats
+            else:
+                x,y=self.directive_cell
+                targets=[v for v in enemies if abs(v.grid_x-x)+abs(v.grid_y-y)<=7]
+        # Local defense is always possible; do not attack unrelated distant contacts.
+        candidates=[]
+        for u in fighters:
+            eligible=[v for v in (threats or targets) if available_weapons(u,v)]
+            if eligible:
+                target=min(eligible,key=lambda v:distance(u,v))
+                if u.attack_target is not target:
+                    u.attack_target=target;u.stop();u.chase_retry=0
+            else:
+                if u.attack_target is not None:
+                    u.attack_target=None;u.stop()
+                if (self.directive in ("guard","plan") and
+                    (self.directive=="guard" or self.directive_launched) and
+                    not u.movement.path and u.goal is None and
+                    abs(u.grid_x-self.directive_cell[0])+abs(u.grid_y-self.directive_cell[1])>3):
+                    candidates.append(u)
+        reservations={u.goal for u in w.units if u.goal is not None}
+        # Bound pathfinding work and rotate through the participating troops.
+        if candidates:
+            offset=self.scout_cursor%len(candidates)
+            for u in (candidates[offset:]+candidates[:offset])[:2]:
+                blocked=w.blocked_cells(u)|w.occupied_by_others(u)
+                choices=list(islice((c for c in free_origins(w,u.movement.footprint,self.directive_cell,5,self.economy.ore)
+                           if c not in reservations),6))
+                cell=choices[(self.scout_cursor//len(candidates))%len(choices)] if choices else None
+                if cell is not None and u.move_to(cell,w.map,blocked):
+                    reservations.add(cell)
+            self.scout_cursor+=min(2,len(candidates))
         return True
 
     def _support_bases(self):
@@ -180,7 +264,7 @@ class StockAI:
                 spec=e.specs.get(p[k].casefold())
                 if spec and not h.queues[category]: h.enqueue(spec)
         managed=self.team_director.update(ticks,w,h) if self.team_director is not None else set()
-        fighters=[u for u in units if id(u) not in managed and u.weapons and getattr(u,'kind','')!='HARVESTER']
+        fighters=[u for u in units if id(u) not in managed and u.weapons and getattr(u,'kind','')!='HARVESTER' and not getattr(u,'engineer',False)]
         if len(fighters)>=self.attack_size: self.raiding=True
         intel=w.intelligence
         enemies=[v for v in w.units+w.buildings if v.health>0 and hostile(SimpleNamespace(owner=h.name),v,w.allies) and (intel is None or intel.sees(h.name,v))]
@@ -190,6 +274,12 @@ class StockAI:
                       if b in enemies}
             self.contacts=refresh_contacts(self.contacts,view.visible,observed)
         threats=[v for v in enemies if any(distance(v,b)<6 for b in h.buildings)]
+        if self.support_owner:
+            if not self.can_support() and self.directive!="auto":
+                self.directive="auto";self.directive_cell=None;self.directive_target=None
+                self.directive_launched=False;self._new_directive=True
+            if self._dispatch_directive(fighters,enemies,threats):
+                return
         support_bases=self._support_bases()
         partner_threats=[v for v in enemies if any(distance(v,b)<6 for b in support_bases)]
         support_active=self.support_remaining>0 and bool(support_bases)

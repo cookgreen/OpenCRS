@@ -7,6 +7,7 @@ from collections import deque
 from dataclasses import asdict
 from math import isfinite
 from pathlib import Path
+from types import SimpleNamespace
 import json
 
 from game.world.economy import Job, footprint
@@ -156,7 +157,13 @@ def snapshot(engine):
                         for last,track in zip(b._last_tracks,b.animation_layers)]) for b in buildings],
         ore=[[x,y,n] for (x,y),n in sorted(e.ore.items())],
         ai=[dict(owner=a.house.name,elapsed=a.elapsed,raiding=a.raiding,scout=a.scout_cursor,contacts=sorted(a.contacts),
-                 **({'support_remaining':a.support_remaining} if getattr(a,'support_owner',None) else {}))
+                 **({'support_remaining':a.support_remaining,
+                     'directive':a.directive if a.directive!='strike' or id(a.directive_target) in ids else 'auto',
+                     'directive_cell':a.directive_cell,
+                     'directive_target':ids.get(id(a.directive_target)),
+                     'directive_launched':a.directive_launched,
+                     'directive_pending':a._new_directive}
+                     if getattr(a,'support_owner',None) else {}))
             for a in engine.ai],
         transport=dict(docks=refs(e.transport.reservations),ore=refs(e.transport.ore_reservations)),
         pending=[ids[id(b)] for _,b in e.pending_harvesters.values() if id(b) in ids],
@@ -336,6 +343,18 @@ def restore(engine,data):
         remaining=number(row.get('support_remaining',0),0,SUPPORT_DURATION)
         require(not remaining or getattr(a,'support_owner',None),'Support on non-allied AI')
         a.support_remaining=remaining
+        mode=row.get('directive','auto')
+        require(mode in ('auto','guard','plan','strike'),'Invalid ally directive')
+        require(mode=='auto' or getattr(a,'support_owner',None),'Directive on non-allied AI')
+        destination=optional(row.get('directive_cell'))
+        target=actor(row['directive_target']) if row.get('directive_target') is not None else None
+        require((destination is not None)==(mode in ('guard','plan')),'Invalid directive destination')
+        require((target is not None)==(mode=='strike'),'Invalid directive target')
+        if target is not None:
+            require(hostile(SimpleNamespace(owner=a.house.name),target,w.allies),'Non-hostile directive target')
+        a.directive=mode;a.directive_cell=destination;a.directive_target=target
+        a.directive_launched=boolean(row.get('directive_launched',False))
+        a._new_directive=boolean(row.get('directive_pending',False))
     def reservations(rows):
         result={}
         for c,i in rows:

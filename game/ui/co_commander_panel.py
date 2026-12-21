@@ -1,4 +1,6 @@
 """Original, non-modal tactical co-commander overlay with keyboard and mouse controls."""
+from pathlib import Path
+import sys
 import pygame
 from engine.font_manager import get_font, match_font, load_optional_font
 from game.world.co_language import MAX_REQUEST, clean_request
@@ -8,6 +10,12 @@ KEYS = {
     pygame.K_F7: 'toggle', pygame.K_F8: 'local', pygame.K_F9: 'online',
     pygame.K_F10: 'approve', pygame.K_F11: 'delegate', pygame.K_F12: 'release',
 }
+QUICK = (('ally_auto','AUTO'),('ally_guard','HOLD'),('ally_plan','PLAN'),
+         ('ally_strike','STRIKE'),('ally_aid','AID'))
+PROMPTS = {'guard':'Click a position to hold | Esc / RMB cancel',
+           'plan':'Click an attack area | Esc / RMB cancel',
+           'strike':'Click a visible enemy | Esc / RMB cancel'}
+
 BUTTONS = (
     ('local', 'F8  LOCAL PLAN'), ('online', 'F9  LLM PLAN'),
     ('approve', 'F10  APPROVE'), ('delegate', 'F11  DELEGATE'),
@@ -23,6 +31,17 @@ class CoCommanderPanel:
         self.staff_detail=False
         self.staff_preview=None
         self.pressed = None
+        self.target_mode=None
+        self.target_down=None
+        self.target_pos=None
+        self.feedback=''
+        self.portrait=None
+        try:
+            root=Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parents[2]
+            path=root/'data'/'co_commander_portrait.jpg'
+            self.portrait=pygame.transform.smoothscale(pygame.image.load(str(path)),(52,52))
+        except (OSError,pygame.error):
+            pass
         self.focused = False
         self.request = ''
         self.composition = ''
@@ -34,6 +53,22 @@ class CoCommanderPanel:
 
     def cancel_pointer(self):
         self.pressed = None
+        self.target_down=None
+
+    def cancel_target(self):
+        self.target_mode=None
+        self.target_down=None
+        self.target_pos=None
+        self.feedback=''
+
+    def hud_layout(self,viewport):
+        width=min(350,max(1,viewport.width-20))
+        rect=pygame.Rect(viewport.x+10,viewport.y+10,width,116)
+        buttons={'details':pygame.Rect(rect.right-96,rect.y+7,88,23)}
+        bw=max(1,(width-32)//5)
+        for i,(action,_) in enumerate(QUICK):
+            buttons[action]=pygame.Rect(rect.x+8+i*(bw+4),rect.y+65,bw,26)
+        return rect,buttons
 
     def blur(self):
         if self.focused:
@@ -53,10 +88,10 @@ class CoCommanderPanel:
     def layout(self, viewport):
         width = min(350, max(1, viewport.width-20))
         target_height = (418 if self.staff_detail else 250) if self.staff_view else 380
-        height = min(target_height, max(1,viewport.height-20))
-        # Dock by the existing production sidebar, leaving the central and
-        # left battlefield available. F7 or the header close button collapses.
-        rect = pygame.Rect(viewport.right-width-10,viewport.y+10,width,height)
+        hud,_=self.hud_layout(viewport)
+        height = target_height
+        # Expand below the persistent portrait, leaving the central battlefield open.
+        rect = pygame.Rect(hud.x,hud.bottom+5,width,height)
         buttons = {}
         if self.staff_view:
             buttons['toggle']=pygame.Rect(rect.right-32,rect.y+7,24,23)
@@ -80,14 +115,17 @@ class CoCommanderPanel:
         return rect,buttons
 
     def hint_rect(self, viewport):
-        width=min(254,max(1,viewport.width-20))
-        return pygame.Rect(viewport.right-width-8,viewport.y+6,width,24)
+        return self.hud_layout(viewport)[1]['details']
 
     def contains(self, pos, viewport):
-        return (self.layout(viewport)[0] if self.open else self.hint_rect(viewport)).collidepoint(pos)
+        return (self.hud_layout(viewport)[0].collidepoint(pos) or
+                self.open and self.layout(viewport)[0].collidepoint(pos))
 
     def event(self, event, viewport):
         """Return (consumed, action); buttons commit only on matching release."""
+        if event.type == pygame.KEYDOWN and event.key==pygame.K_ESCAPE and self.target_mode:
+            self.cancel_target()
+            return True,None
         if event.type == pygame.KEYDOWN and event.key in KEYS:
             action = KEYS[event.key]
             if action == 'toggle' or self.open:
@@ -119,12 +157,32 @@ class CoCommanderPanel:
                 return True,None
         if event.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
             return False, None
+        hud, buttons = self.hud_layout(viewport)
         if self.open:
-            rect, buttons = self.layout(viewport)
-        else:
-            rect = self.hint_rect(viewport)
-            buttons = {'toggle':rect}
-        inside = rect.collidepoint(event.pos)
+            buttons.update(self.layout(viewport)[1])
+        inside = self.contains(event.pos,viewport)
+        if self.target_mode:
+            if event.type==pygame.MOUSEBUTTONDOWN and event.button==3:
+                self.cancel_target()
+                # Consume the paired release, even after leaving target mode.
+                self.pressed='cancel_target'
+                return True,None
+            if not inside and viewport.collidepoint(event.pos):
+                if event.type==pygame.MOUSEBUTTONDOWN and event.button==1:
+                    self.target_down=event.pos
+                    return True,None
+                if event.type==pygame.MOUSEBUTTONUP and event.button==1:
+                    start=self.target_down
+                    self.target_down=None
+                    if start is not None and sum((a-b)**2 for a,b in zip(start,event.pos))<=36:
+                        self.target_pos=event.pos
+                        return True,'ally_target'
+                    return True,None
+                if event.type==pygame.MOUSEMOTION:
+                    return True,None
+        if event.type==pygame.MOUSEBUTTONUP and event.button==3 and self.pressed=='cancel_target':
+            self.cancel_pointer()
+            return True,None
         if self.open and event.type == pygame.MOUSEBUTTONDOWN and event.button==1:
             if not self.staff_view and self.request_rect(viewport).collidepoint(event.pos):
                 self.focus()
@@ -144,7 +202,25 @@ class CoCommanderPanel:
         return inside or pressed is not None, action if action and pressed == action else None
 
     def perform_action(self, action, controller):
+        if action=='details':
+            action='toggle'
+        if action=='ally_target':
+            if self.target_mode and controller.command_ally(self.target_mode,self.target_pos):
+                self.cancel_target()
+                self.feedback='Order acknowledged'
+            else:
+                self.feedback='Invalid target; choose another'
+            return
         if not action or not self.enabled(action, controller):
+            return
+        if action.startswith('ally_'):
+            mode=action[5:]
+            self.blur()
+            self.cancel_target()
+            if mode in PROMPTS:
+                self.target_mode=mode
+            else:
+                self.feedback='Order acknowledged' if controller.command_ally(mode) else 'Ally unavailable'
             return
         if action in ('staff','staff_back'):
             self.blur()
@@ -187,6 +263,7 @@ class CoCommanderPanel:
             controller.select_squad(int(action[-1]))
             return
         if action == 'toggle':
+            self.cancel_target()
             self.open = not self.open
             self.staff_view=False
             self.staff_detail=False
@@ -201,6 +278,8 @@ class CoCommanderPanel:
                              'release':'release_all', 'release_squad':'release_squad'}[action])()
 
     def enabled(self, action, controller):
+        if action.startswith('ally_'):
+            return controller.ally is not None and controller.ally.can_support()
         if action=='budget_size':
             return controller.council.budget==0
         if action in ('council_budget','council_ops'):
@@ -282,18 +361,60 @@ class CoCommanderPanel:
         for action,label in labels.items():
             self._button(surface,buttons[action],label,self.enabled(action,controller))
 
+    def _draw_hud(self,surface,viewport,controller):
+        rect,buttons=self.hud_layout(viewport)
+        pygame.draw.rect(surface,(12,26,35),rect,border_radius=4)
+        pygame.draw.rect(surface,(64,119,124),rect,1,border_radius=4)
+        portrait=pygame.Rect(rect.x+7,rect.y+7,52,52)
+        pygame.draw.rect(surface,(35,66,75),portrait)
+        if self.portrait is not None:
+            surface.blit(self.portrait,portrait)
+        pygame.draw.rect(surface,(103,181,184),portrait,1)
+        x,y=rect.x+66,rect.y+7
+        self._text(surface,'CO-COMMANDER',x,y,max(1,rect.w-150),(176,235,232),font=self.heading)
+        ally=controller.ally_status()
+        if ally and ally['available']:
+            directive=ally['directive']
+            state=({'auto':'AUTONOMOUS','guard':'HOLDING AREA','plan':'ATTACKING AREA' if ally['launched'] else 'ASSEMBLING FORCE','strike':'STRIKE TARGET'}[directive])
+            if ally['support_seconds']>0: state=f"AID  {int(ally['support_seconds'])}s"
+            self._text(surface,f"AI ALLY  /  {state}",x,y+21,rect.right-x-6,(111,217,184))
+            self._text(surface,f"{ally['units']} units  |  {ally['buildings']} structures",x,y+38,rect.right-x-6,(162,185,196))
+        else:
+            self._text(surface,'STAFF LINK / NO AI ALLY',x,y+21,rect.right-x-6,(162,185,196))
+            self._text(surface,f"{len(controller.delegated)} delegated  |  Staff {'ON' if controller.council.enabled else 'OFF'}",x,y+38,rect.right-x-6,(162,185,196))
+        self._button(surface,buttons['details'],'LESS F7' if self.open else 'DETAIL F7')
+        for action,label in QUICK:
+            self._button(surface,buttons[action],label,bool(ally and ally['available']))
+            if self.target_mode==action[5:] or (ally and ally['available'] and ally['directive']==action[5:] and not self.target_mode and not ally['support_seconds']):
+                pygame.draw.rect(surface,(111,217,184),buttons[action],1,border_radius=3)
+        prompt=(self.feedback+' | Esc / RMB cancel' if self.feedback and self.target_mode else
+                PROMPTS[self.target_mode] if self.target_mode else self.feedback or 'HOLD / PLAN / STRIKE: select on battlefield')
+        self._text(surface,prompt,rect.x+8,rect.y+96,rect.w-16,(238,200,125) if self.target_mode else (162,185,196))
+
+    def _draw_target(self,surface,viewport,controller):
+        ally=controller.ally
+        if ally is not None and ally.directive in ('guard','plan') and ally.directive_cell:
+            pos=tuple(round(v) for v in controller.world.map.grid_to_screen(*ally.directive_cell))
+            if viewport.collidepoint(pos) and not self.contains(pos,viewport):
+                pygame.draw.circle(surface,(111,217,184),pos,14,2)
+                pygame.draw.circle(surface,(111,217,184),pos,3)
+        if self.target_mode:
+            pos=pygame.mouse.get_pos()
+            if viewport.collidepoint(pos) and not self.contains(pos,viewport):
+                x,y=pos
+                pygame.draw.circle(surface,(238,200,125),pos,10,1)
+                pygame.draw.line(surface,(238,200,125),(x-14,y),(x-4,y),2)
+                pygame.draw.line(surface,(238,200,125),(x+4,y),(x+14,y),2)
+                pygame.draw.line(surface,(238,200,125),(x,y-14),(x,y-4),2)
+                pygame.draw.line(surface,(238,200,125),(x,y+4),(x,y+14),2)
+
     def draw(self, surface, viewport, controller):
         previous = surface.get_clip()
         surface.set_clip(previous.clip(viewport))
         try:
+            self._draw_target(surface,viewport,controller)
+            self._draw_hud(surface,viewport,controller)
             if not self.open:
-                label = 'F7  STAFF ACTIVE' if controller.council.enabled else 'F7  CO-COMMANDER'
-                if controller.delegated:
-                    label += f'  |  {len(controller.delegated)} delegated'
-                r = self.hint_rect(viewport)
-                pygame.draw.rect(surface, (15, 29, 40), r, border_radius=3)
-                pygame.draw.rect(surface, (68, 134, 148), r, 1, border_radius=3)
-                self._text(surface,label,r.x+6,r.y+4,max(1,r.w-12),(180,225,232))
                 return
             rect, buttons = self.layout(viewport)
             pygame.draw.rect(surface, (15, 29, 40), rect, border_radius=5)

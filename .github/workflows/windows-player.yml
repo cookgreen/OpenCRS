@@ -88,6 +88,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'RB19 Operations regression failed' }
           python -m unittest discover -s tests -p 'test_rb20_render_panel_deepseek.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'RB20 rendering / UI / provider regression failed' }
+          python -m unittest discover -s tests -p 'test_rb21_co_commander.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Co-Commander HUD and quick orders regression failed' }
           python -m unittest discover -s tests -p test_rb121_retail_checkpoint.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Checkpoint regression failed' }
       - name: Build portable player
@@ -109,6 +111,6 @@ jobs:
       - name: Upload Windows player
         uses: actions/upload-artifact@v4
         with:
-          name: OpenCRS-RB20-Windows-x64-${{ github.run_number }}
+          name: OpenCRS-RB21-Windows-x64-${{ github.run_number }}
           path: dist/OpenCRS/
           if-no-files-found: error

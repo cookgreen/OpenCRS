@@ -344,7 +344,7 @@ class EngineCore:
                 self.sidebar_ui.cancel_pointer()
                 self.debug_ui.cancel_pointer()
                 if self.match_overlay is not None: self.match_overlay.cancel_pointer()
-                if panel is not None: panel.cancel_pointer(); panel.blur()
+                if panel is not None: panel.cancel_pointer(); panel.cancel_target(); panel.blur()
                 continue
             if event.type == pygame.KEYDOWN and event.key == pygame.K_F5 and self.match is not None:
                 from game.world.retail_checkpoint import save_engine
@@ -380,10 +380,14 @@ class EngineCore:
                     if consumed:
                         panel.perform_action(action,co)
                         continue
+                if (panel is not None and panel.target_mode and event.type==pygame.KEYDOWN
+                    and event.key==pygame.K_ESCAPE):
+                    panel.cancel_target()
+                    continue
                 if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p):
                     self.match.toggle_pause()
                     self.match_overlay.cancel_pointer()
-                    if panel is not None: panel.cancel_pointer(); panel.blur()
+                    if panel is not None: panel.cancel_pointer(); panel.cancel_target(); panel.blur()
                     self.drag_start = None
                     self.right_drag_start = None
                     self.right_dragging = False
