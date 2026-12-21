@@ -26,11 +26,7 @@ git ls-files -- data config campaigns | ForEach-Object {
     Copy-Item -LiteralPath $file -Destination $target
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $out 'assets/mix') | Out-Null
-Copy-Item LICENSE, README.md -Destination $out
-New-Item -ItemType Directory -Force -Path (Join-Path $out 'docs') | Out-Null
-Copy-Item docs/rb17-co-commander.md -Destination (Join-Path $out 'docs')
-Copy-Item docs/rb18-command-staff.md -Destination (Join-Path $out 'docs')
-Copy-Item docs/rb19-operations-lab.md -Destination (Join-Path $out 'docs')
+Copy-Item LICENSE, README.md, README.zh-CN.md -Destination $out
 Copy-Item (Join-Path $PSScriptRoot 'engine/rendering/ordered_native.dll') -Destination $out
 Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.png')
 Copy-Item -LiteralPath $icon -Destination (Join-Path $out 'OpenCRS.ico')
