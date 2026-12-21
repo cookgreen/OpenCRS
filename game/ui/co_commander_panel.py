@@ -1,6 +1,7 @@
 """Original, non-modal tactical co-commander overlay with keyboard and mouse controls."""
 import pygame
-from engine.font_manager import get_font
+from engine.font_manager import get_font, match_font, load_optional_font
+from game.world.co_language import MAX_REQUEST, clean_request
 
 KEYS = {
     pygame.K_F7: 'toggle', pygame.K_F8: 'local', pygame.K_F9: 'online',
@@ -17,15 +18,35 @@ class CoCommanderPanel:
     def __init__(self):
         self.open = False
         self.pressed = None
+        self.focused = False
+        self.request = ''
+        self.composition = ''
         self.font = get_font('arial', 14)
         self.heading = get_font('arial', 19, bold=True)
+        path = match_font('microsoftyahei') or match_font('notosanscjksc')
+        self.request_font = load_optional_font(path,14) or self.font
 
     def cancel_pointer(self):
         self.pressed = None
 
+    def blur(self):
+        if self.focused:
+            self.focused=False
+            self.composition=''
+            pygame.key.stop_text_input()
+
+    def focus(self):
+        self.focused=True
+        pygame.key.start_text_input()
+
+    def request_rect(self, viewport):
+        rect,_=self.layout(viewport)
+        return pygame.Rect(rect.x+10,rect.y+168,max(1,rect.w-20),28)
+
+
     def layout(self, viewport):
         width = min(440, max(1, viewport.width - 20))
-        height = min(278, max(1, viewport.height - 20))
+        height = min(322, max(1, viewport.height - 20))
         rect = pygame.Rect(viewport.x + 10, viewport.y + 10, width, height)
         buttons = {}
         # Two columns, three rows; retain room for status/plan text above.
@@ -50,7 +71,25 @@ class CoCommanderPanel:
             action = KEYS[event.key]
             if action == 'toggle' or self.open:
                 self.cancel_pointer()
+                self.blur()
                 return True, action
+        if self.open and self.focused:
+            if event.type == pygame.TEXTINPUT:
+                self.request=(self.request+event.text)[:MAX_REQUEST]
+                self.composition=''
+                return True,None
+            if event.type == pygame.TEXTEDITING:
+                self.composition=event.text[:MAX_REQUEST]
+                return True,None
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_BACKSPACE:
+                    self.request=self.request[:-1]
+                elif event.key == pygame.K_RETURN:
+                    self.blur()
+                    return True,'local'
+                elif event.key == pygame.K_ESCAPE:
+                    self.blur()
+                return True,None
         if event.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
             return False, None
         if self.open:
@@ -59,6 +98,12 @@ class CoCommanderPanel:
             rect = self.hint_rect(viewport)
             buttons = {'toggle':rect}
         inside = rect.collidepoint(event.pos)
+        if self.open and event.type == pygame.MOUSEBUTTONDOWN and event.button==1:
+            if self.request_rect(viewport).collidepoint(event.pos):
+                self.focus()
+                self.cancel_pointer()
+                return True,None
+            self.blur()
         if event.type == pygame.MOUSEMOTION:
             return inside or self.pressed is not None, None
         if event.button != 1:
@@ -76,6 +121,11 @@ class CoCommanderPanel:
             return
         if action == 'toggle':
             self.open = not self.open
+            self.blur()
+            return
+        if action in ('local','online'):
+            self.blur()
+            getattr(controller,'local_plan' if action=='local' else 'online_plan')(clean_request(self.request))
             return
         getattr(controller, {'local':'local_plan', 'online':'online_plan',
                              'approve':'approve', 'delegate':'delegate_selected',
@@ -142,8 +192,17 @@ class CoCommanderPanel:
                 self._text(surface, controller.reason, x, y+104, width, (190, 210, 218), lines=2)
                 self._text(surface, controller.status, x, y+139, width, (131, 186, 197), lines=1)
             else:
-                self._text(surface, 'LLM sends visible game summary only on request.',
-                           x, y+108, width, (162, 185, 196), lines=2)
+                self._text(surface, controller.reason or 'Type a request, or use F8/F9 for a general plan.',
+                           x, y+104, width, (162, 185, 196), lines=3)
+            r=self.request_rect(viewport)
+            pygame.draw.rect(surface,(8,20,29),r,border_radius=3)
+            pygame.draw.rect(surface,(95,210,193) if self.focused else (68,100,116),r,1,border_radius=3)
+            value=self.request+self.composition if self.request or self.composition else 'Request: defend / produce / report'
+            # Show the most recent typed portion, not stale clipped text.
+            while len(value)>1 and self.request_font.size(value)[0]>r.w-14:
+                value=value[1:]
+            surface.blit(self.request_font.render(value,True,(235,244,246) if self.request else (130,157,169)),(r.x+6,r.y+6))
+
             mouse = pygame.mouse.get_pos()
             for action, label in BUTTONS:
                 r = buttons[action]

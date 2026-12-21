@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from game.world.combat import available_weapons, distance, hostile
 from game.world.stock_scenario import PROFILES
+from game.world.co_language import clean_request, recognize
 
 MAX_SQUAD = 16
 MAX_CONTACTS = 4
@@ -180,22 +181,63 @@ class CoCommander:
         # compatible contacts, useful affordable production, halt, observe.
         self._set_plan(briefing, briefing.options[0], source)
 
-    def local_plan(self):
+    def battle_report(self):
+        briefing = self._make_briefing()
+        data = briefing.summary
+        self.briefing = self.proposal = None
+        self.source = 'BATTLE REPORT'
+        self.reason = (f"Credits {data['credits']} | Power {data['power_output']}/{data['power_drain']} | "
+                       f"Own units {data['own_units']}, buildings {data['own_buildings']} | "
+                       f"Visible hostiles {data['visible_hostiles']}, base threats {data['visible_base_threats']}.")
+        self.status = 'Current player-visible situation; no orders issued.'
+
+    def _intent_options(self, briefing, intent):
+        if intent == 'defend':
+            return [o for o in briefing.options if o.action=='engage' and self._near_base(o.target)]
+        if intent == 'attack':
+            return [o for o in briefing.options if o.action=='engage']
+        if intent == 'hold':
+            return [o for o in briefing.options if o.action=='hold']
+        if intent == 'produce':
+            return [o for o in briefing.options if o.action=='queue']
+        if intent == 'economy':
+            return [o for o in briefing.options if o.id in ('queue_power','queue_refinery','queue_harvester')]
+        return []
+
+    def local_plan(self, request=''):
         if self._closed:
             return
-        self._local(self._make_briefing())
+        intent = recognize(request)
+        if intent == 'report':
+            self.battle_report()
+            return
+        briefing = self._make_briefing()
+        if intent == 'auto':
+            self._local(briefing)
+            return
+        choices = self._intent_options(briefing,intent)
+        if choices:
+            self._set_plan(briefing,choices[0],'Local request')
+        else:
+            self.briefing = self.proposal = None
+            self.source = 'LOCAL REQUEST'
+            self.reason = ''
+            self.status = ('Try defend, attack, hold, produce, economy, scout or report.'
+                           if intent == 'unknown' else 'No currently valid option for that request.')
 
     @property
     def pending(self):
         return self._job is not None and self._job[0] is self.briefing and self.proposal is None
 
-    def online_plan(self):
+    def online_plan(self, request=''):
         if self._closed:
             return
         if self._job is not None:
             self.status = 'Previous online request still finishing; use Local Plan.'
             return
         briefing = self._make_briefing()
+        text = clean_request(request)
+        if text: briefing.summary['player_request'] = text
         queue = Queue(maxsize=1)
         self._job = (briefing, queue, self.clock())
         self.briefing = briefing
@@ -209,7 +251,16 @@ class CoCommander:
             thread.start()
         except RuntimeError:
             self._job = None
-            self._local(briefing, 'Local fallback')
+            self._fallback(briefing, 'Local fallback')
+
+    def _fallback(self, old, source):
+        text = old.summary.get('player_request','')
+        self.local_plan(text)
+        if self.proposal is not None:
+            self.source = source
+        else:
+            self.source = source
+            self.status = 'LLM unavailable. ' + self.status
 
     def poll(self):
         if self._job is None or self._closed:
@@ -220,13 +271,13 @@ class CoCommander:
             ok, answer = queue.get_nowait()
         except Empty:
             if current and self.clock() - started >= ONLINE_TIMEOUT:
-                self._local(self._make_briefing(), 'Local fallback (timeout)')
+                self._fallback(briefing, 'Local fallback (timeout)')
             return
         self._job = None
         if not current:
             return
         if self.clock() - started >= ONLINE_TIMEOUT:
-            self._local(self._make_briefing(), 'Local fallback (timeout)')
+            self._fallback(briefing, 'Local fallback (timeout)')
             return
         if (ok and isinstance(answer, dict) and set(answer) == {'choice', 'reason'}
                 and type(answer['choice']) is str and type(answer['reason']) is str
@@ -236,7 +287,7 @@ class CoCommander:
             if option is not None and reason:
                 self._set_plan(briefing, option, 'LLM', reason)
                 return
-        self._local(self._make_briefing(), 'Local fallback (unavailable or invalid)')
+        self._fallback(briefing, 'Local fallback (unavailable or invalid)')
 
     def _fresh_squad(self, briefing):
         current = self._selected()
