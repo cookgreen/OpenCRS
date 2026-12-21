@@ -63,6 +63,27 @@ def seed_side(world, factory, create_unit, specs, owner, near, ore=()):
         world.add_unit(u)
 
 
+MAX_CONTACTS=256
+
+def refresh_contacts(previous, visible, observed):
+    """Remember only observed hostile structures; clear when their cell is seen empty."""
+    contacts=(set(previous)-set(visible)) | set(observed)
+    # Deterministic bound for large custom maps.
+    return set(sorted(contacts)[:MAX_CONTACTS])
+
+
+def scout_destination(world, unit, visibility, contacts, blocked):
+    """One bounded search: unexplored area or a concealed remembered contact."""
+    anchors=anchor_blocked(blocked,world.map.cols,world.map.rows,unit.movement.footprint)
+    # A building anchor is normally occupied. Approach a nearby cell instead.
+    approaches={(x+dx,y+dy) for x,y in contacts for dx in range(-3,4)
+                for dy in range(-3,4) if abs(dx)+abs(dy)<=3}
+    return nearest_reachable(unit.movement.cell,world.map.cols,world.map.rows,anchors,
+        lambda c:world.map.contains(c) and (c not in visibility.explored
+                   or (c in approaches and c not in visibility.visible)),
+        can_step=getattr(world.map,'bridge_gate',lambda unit:None)(unit))
+
+
 class StockAI:
     """Use stock IDs and House economics; no injected credits."""
     def __init__(self,economy,owner,attack_size=5):
@@ -74,6 +95,7 @@ class StockAI:
         self.elapsed=0
         self.raiding=False
         self.scout_cursor=0
+        self.contacts=set()
         self.team_director=None
         registry=getattr(economy,'registry',None)
         if registry is not None:
@@ -119,6 +141,11 @@ class StockAI:
         if len(fighters)>=self.attack_size: self.raiding=True
         intel=w.intelligence
         enemies=[v for v in w.units+w.buildings if v.health>0 and hostile(SimpleNamespace(owner=h.name),v,w.allies) and (intel is None or intel.sees(h.name,v))]
+        if intel is not None:
+            view=intel.for_owner(h.name)
+            observed={(b.grid_x,b.grid_y) for b in w.buildings
+                      if b in enemies}
+            self.contacts=refresh_contacts(self.contacts,view.visible,observed)
         threats=[v for v in enemies if any(distance(v,b)<6 for b in h.buildings)]
         scouts=[]
         for u in fighters:
@@ -133,12 +160,9 @@ class StockAI:
         if scouts:
             offset=self.scout_cursor%len(scouts)
             ordered=scouts[offset:]+scouts[:offset]
-            explored=intel.for_owner(h.name).explored
+            view=intel.for_owner(h.name)
             for u in ordered[:2]:
                 blocked=w.blocked_cells(u)|w.occupied_by_others(u)
-                anchors=anchor_blocked(blocked,w.map.cols,w.map.rows,u.movement.footprint)
-                goal=nearest_reachable(u.movement.cell,w.map.cols,w.map.rows,anchors,
-                    lambda c:c not in explored and w.map.contains(c),
-                    can_step=getattr(w.map,'bridge_gate',lambda unit:None)(u))
+                goal=scout_destination(w,u,view,self.contacts,blocked)
                 if goal is not None: u.move_to(goal,w.map,blocked)
             self.scout_cursor+=min(2,len(scouts))

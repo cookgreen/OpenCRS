@@ -33,6 +33,7 @@ from game.world.stock_setup import StockSetup, valid_starts, assign_starts, fact
 from pathlib import Path
 from engine.stock_audio import StockAudio
 from engine.camera import CameraController
+from engine.rendering.frame_telemetry import FrameTelemetry
 from engine.radar import RadarRenderer
 from game.world.match_session import MatchSession
 from game.ui.match_overlay import MatchOverlay
@@ -71,6 +72,7 @@ class EngineCore:
         self.perf_update=0.0
         self.perf_draw=0.0
         self.perf_detail={}
+        self.telemetry=FrameTelemetry()
         self.detail_text=''
         self.perf_start=perf_counter()
         self.drag_start=None
@@ -332,6 +334,16 @@ class EngineCore:
                     self.game_state.message = 'Checkpoint failed: '+str(exc)
                     print(self.game_state.message)
                 continue
+            if event.type==pygame.KEYDOWN and event.key==pygame.K_F6:
+                try:
+                    self.telemetry.export('logs/OpenCRS-performance.json',
+                        viewport=list(self.viewport_rect().size),
+                        terrain_cache=dict(self.game_world.map.terrain_stats),
+                        units=len(self.game_world.units),buildings=len(self.game_world.buildings))
+                    self.game_state.message='Performance report saved: logs/OpenCRS-performance.json'
+                except OSError as exc:
+                    self.game_state.message='Performance report could not be saved: '+str(exc)
+                continue
             if self.match is not None:
                 if self.match.choices():
                     self.match_overlay.event(event, self.screen.get_size(), self.match)
@@ -505,10 +517,12 @@ class EngineCore:
 
     def draw(self, mouse_pos):
         """画面渲染"""
+        draw_start=perf_counter()
         self.screen.fill((0, 0, 0))
 
         # Render the map only into the playable viewport, not behind sidebar art.
         self.game_world.draw(self.screen.subsurface(self.viewport_rect()))
+        world_end=perf_counter()
         if self.game_state.action_mode == 'rally_target':
             for b, cell in self.game_state.rally_points.values():
                 sx, sy = self.game_world.map.grid_to_screen(*cell)
@@ -550,13 +564,18 @@ class EngineCore:
             self.screen.set_clip(old_clip)
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
+        ui_end=perf_counter()
         if self.radar_rect and self.game_state.has_radar:
             self.radar_renderer.draw(self.screen, self.radar_rect, self.game_world,
                                      self.viewport_rect())
 
+        radar_end=perf_counter()
         if self.match is not None and self.match.choices():
             self.match_overlay.draw(self.screen,self.match,self.game_world,self.game_state)
         pygame.display.flip()
+        self.draw_phases=dict(world=(world_end-draw_start)*1000,
+            ui=(ui_end-world_end)*1000,radar=(radar_end-ui_end)*1000,
+            overlay_flip=(perf_counter()-radar_end)*1000,**self.game_world.draw_phases)
 
     def run(self):
         """启动游戏主循环"""
@@ -571,6 +590,9 @@ class EngineCore:
             middle=perf_counter()
             self.draw(mouse_pos)
             end=perf_counter()
+            self.telemetry.record(interval=dt*1000,update=(middle-start)*1000,
+                                  draw=(end-middle)*1000,work=(end-start)*1000,
+                                  **self.draw_phases)
             self.perf_samples+=1
             self.perf_update+=middle-start
             self.perf_draw+=end-middle
@@ -578,6 +600,8 @@ class EngineCore:
             if elapsed>=1:
                 n=self.perf_samples
                 self.perf_text=f'FPS: {n/elapsed:.1f} | Update: {1000*self.perf_update/n:.1f} ms | Draw: {1000*self.perf_draw/n:.1f} ms'
+                p95=self.telemetry.report()['phases']['interval']['p95_ms']
+                self.perf_text+=f' | Frame p95: {p95:.1f} ms | F6: report'
                 self.detail_text=' | '.join(f'{k}: {self.perf_detail.get(k,0)/n:.1f} ms' for k in ('Move','Fog','Combat','Eco','AI'))
                 self.perf_detail.clear()
                 self.perf_samples=0

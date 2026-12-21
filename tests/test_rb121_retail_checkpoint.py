@@ -84,7 +84,7 @@ class InputTests(unittest.TestCase):
     def test_format_version_strict(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'save.json'
-            for version in (False,True,0,3):
+            for version in (False,True,0,VERSION+1):
                 p.write_text(json.dumps({'format':'chronostorm-retail','version':version}))
                 with self.assertRaises(ValueError):load(p)
             p.write_text(json.dumps({'format':'chronostorm-retail','version':VERSION}))

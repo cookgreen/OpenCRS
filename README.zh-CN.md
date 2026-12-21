@@ -7,10 +7,10 @@
 **独立开源 RTS 引擎 · 原版资源兼容 · 面向未来的 Mod 创作**
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Alpha](https://img.shields.io/badge/development-RB14--V.72%20Alpha-BF573D)](README_RB13.md)
-[![CI](https://github.com/cookgreen/ChronoStorm/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/ChronoStorm/actions)
+[![Alpha](https://img.shields.io/badge/development-RB16%20Alpha-BF573D)](docs/rb15-rb16.md)
+[![CI](https://github.com/cookgreen/OpenCRS/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/OpenCRS/actions)
 
-[Windows 试玩版](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml) · [快速试玩](#快速试玩) · [开发视频](https://www.youtube.com/@ckgndodocat) · [反馈问题](https://github.com/cookgreen/ChronoStorm/issues/new) · [English](README.md)
+[Windows 试玩版](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) · [快速试玩](#快速试玩) · [开发视频](https://www.youtube.com/@ckgndodocat) · [反馈问题](https://github.com/cookgreen/OpenCRS/issues/new) · [English](README.md)
 
 </div>
 
@@ -24,6 +24,15 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 
 **现在已经可以加载原版 RA2 地图，建设基地、采矿、生产部队、与 AI 交战、保存与恢复游戏，并进入胜负结算。** 当前仍为 Windows Alpha，欢迎试玩和反馈。
 
+## RB15 与 RB16 — 渲染性能和战斗连续性
+
+- 地形局部重绘、复用已探索遮罩和基础色层，保持原有绘制顺序。
+- F3 显示帧耗时 P95，F6 将本地性能报告保存到 `logs/OpenCRS-performance.json`。
+- AI 记忆实际侦察到的敌方建筑，不读取迷雾中的敌军位置。
+- V3 存档保留工程师占领命令、被动收入计时和 AI 侦察记忆，支持读取 V1/V2 旧存档。
+
+[技术验证与限制](docs/rb15-rb16.md)。
+
 ## RB13 实际成果
 
 | 游戏体验 | 引擎能力 |
@@ -34,7 +43,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 | 暂停、结算、重赛与原版地图存档 | 桥面/桥下独立占地与脚本桥梁状态 |
 | 自定义战役任务 | 事件、动作、任务变量及状态恢复 |
 
-- RB13 整合版 474 项自动化测试全部通过，[对应 GitHub CI 已通过](https://github.com/cookgreen/ChronoStorm/actions/runs/47625280402)。
+- RB13 整合版 474 项自动化测试全部通过，[对应 GitHub CI 已通过](https://github.com/cookgreen/OpenCRS/actions/runs/47625280402)。
 - 原版资源验收发现 97 个多人地图目录条目（含模式变体），17 个原版 UI 元素成功加载。
 - 原版地图 AI 对战在模拟 8 分 8 秒后自然结束，进入胜利结算。
 - 真实对局存档可恢复生产、移动、采矿和交战状态。
@@ -44,7 +53,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 
 ## 快速试玩
 
-从 [Windows 构建页面](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS-RB14-V72-Windows-x64 便携试玩包（下载 Actions 附件可能需要登录 GitHub）。
+从 [Windows 构建页面](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS-RB16-Windows-x64 便携试玩包（下载 Actions 附件可能需要登录 GitHub）。
 
 **第一步：** 完整解压试玩包，不要移动或删除其中的文件夹。
 
@@ -78,7 +87,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 
 如果喜欢这个项目，欢迎 Star，让更多 RTS 玩家发现它。
 
-[提交问题](https://github.com/cookgreen/ChronoStorm/issues/new) · [查看开发记录](https://github.com/cookgreen/ChronoStorm/commits/main/) · [开发视频](https://www.youtube.com/@ckgndodocat)
+[提交问题](https://github.com/cookgreen/OpenCRS/issues/new) · [查看开发记录](https://github.com/cookgreen/OpenCRS/commits/main/) · [开发视频](https://www.youtube.com/@ckgndodocat)
 
 ## 许可与版权
 

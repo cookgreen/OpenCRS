@@ -54,6 +54,7 @@ class Unit:
         self.weapons = []
         self.cooldown = 0.0
         self.attack_target = None
+        self.capture_target = None
         self.chase_retry = 0.0
         self.fire_sequence = unit_type.fire if unit_type and hasattr(unit_type, 'fire') else None
         self.fire_time = 0.0

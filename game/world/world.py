@@ -76,6 +76,14 @@ class World:
                 accepted = True
         return accepted
 
+    def valid_capture_target(self,unit,target):
+        return (getattr(unit,'engineer',False) and target in self.buildings
+                and getattr(target,'capturable',False) and target.health>0
+                and not getattr(target,'is_constructing',False)
+                and target.owner.casefold()!=unit.owner.casefold()
+                and (target.owner.casefold() in ('neutral','special')
+                     or hostile(unit,target,self.allies)))
+
     def capture_selected(self,target):
         if not getattr(target,'capturable',False) or target.health<=0 or getattr(target,'is_constructing',False):
             return False
@@ -308,7 +316,7 @@ class World:
             unit.update(dt, self.map, can_enter, revalidate=revalidate)
             target=getattr(unit,'capture_target',None)
             if target is not None:
-                if target.health<=0 or target.owner.casefold()==unit.owner.casefold() or target not in self.buildings:
+                if not self.valid_capture_target(unit,target):
                     unit.capture_target=None
                 elif not unit.movement.path and distance(unit,target)<=1.01:
                     transfer=getattr(target,'capture_art',None)
@@ -353,6 +361,7 @@ class World:
         self.voxel_warmup.begin()
         self.map.voxel_warmup=self.voxel_warmup
         self.map.draw_terrain(surface, self.visibility)
+        terrain_end=perf_counter()
         for cell, color in self.map_markers:
             if self.visibility is not None and cell not in self.visibility.visible:
                 continue
@@ -427,7 +436,9 @@ class World:
             add(depth, 4, 'unit', unit)
 
         queue.sort(key=lambda item:(item[0],item[1],item[2]))
+        queue_end=perf_counter()
         prepared=self.voxel_batch.prepare((payload for _,_,_,kind,payload in queue if kind=='unit'),surface,self.map)
+        prepare_end=perf_counter()
         for _, _, _, kind, payload in queue:
             if kind == 'static':
                 cell, frame = payload
@@ -477,4 +488,10 @@ class World:
             pygame.draw.circle(surface, (255,185,65), (int(ex),int(ey-8)), 3, 1)
 
         # Optional work only, after all mandatory draws; no stale visible poses.
+        painter_end=perf_counter()
         self.voxel_warmup.run(16.0-(perf_counter()-draw_start)*1000)
+        self.draw_phases=dict(terrain=(terrain_end-draw_start)*1000,
+                              queue=(queue_end-terrain_end)*1000,
+                              voxel_prepare=(prepare_end-queue_end)*1000,
+                              painter=(painter_end-prepare_end)*1000,
+                              warmup=(perf_counter()-painter_end)*1000)

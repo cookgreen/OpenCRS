@@ -43,3 +43,6 @@ engine/rendering/libordered_native.dylib
 engine/rendering/*.obj
 engine/rendering/*.lib
 engine/rendering/*.exp
+
+# Local player reports and save diagnostics
+logs/

@@ -1,7 +1,7 @@
 """Screen-space inward shroud feather. Never sample hidden terrain."""
 import pygame
 
-def feather_known(layer, scale=12):
+def known_mask(layer, scale=12):
     """Multiply visible RGB by a softened coverage mask, leaving alpha intact.
     Down/up sampling clamps at viewport edges; no unseen terrain is drawn.
     This is an independent visual approximation, not Westwood shroud art.
@@ -14,6 +14,11 @@ def feather_known(layer, scale=12):
     mask=pygame.transform.smoothscale(low,(w,h))
     # SDL integer resampling can turn uniform white into 253/254.
     mask.fill((5,5,5),special_flags=pygame.BLEND_RGB_ADD)
+    return mask
+
+def feather_known(layer, scale=12, mask=None):
+    if mask is None:mask=known_mask(layer,scale)
+    if mask is None:return
     layer.blit(mask,(0,0),special_flags=pygame.BLEND_RGB_MULT)
     layer.blit(mask,(0,0),special_flags=pygame.BLEND_RGB_MULT)
 

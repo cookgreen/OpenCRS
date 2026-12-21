@@ -26,6 +26,14 @@ class IsometricMap:
         self._light_tiles = {}
         self._terrain_cache_key = None
         self._terrain_cache = None
+        self._raw_terrain=None
+        self._raw_lighting=None
+        self._terrain_view=None
+        self._terrain_records=()
+        self._terrain_record_map={}
+        self._record_tints={}
+        self._known_mask=None
+        self.terrain_stats=dict(full=0,partial=0,hits=0,known_mask_builds=0,dirty_pixels=0,lighting_only=0)
         self._visible_cache_key = None
         self._visible_cache = ()
         self._static_regions = {}
@@ -47,6 +55,12 @@ class IsometricMap:
         self._light_tiles.clear()
         self._terrain_cache_key = None
         self._terrain_cache = None
+        self._terrain_view=None
+        self._raw_terrain=self._raw_lighting=self._known_mask=None
+        self._terrain_records=()
+        self._terrain_record_map={}
+        self._record_tints={}
+        self.terrain_stats=dict(full=0,partial=0,hits=0,known_mask_builds=0,dirty_pixels=0,lighting_only=0)
         self._visible_cache_key = None
         self._visible_cache = ()
         self.land_types.clear()
@@ -341,39 +355,147 @@ class IsometricMap:
     def tint_art(self,image,x,y,category=None):
         return self.environment_cache.tint(image,self.light_factors(x,y,category=category))
 
+    def _terrain_view_records(self, viewport):
+        """Screen rectangles in original stable painter order, one record per cell."""
+        records=[]
+        for cell in self._visible_cells(viewport):
+            x,y=cell
+            tile=self.tiles[cell]
+            sx,sy=self.grid_to_screen(x,y)
+            images=self.atlas.images(tile.index,tile.subtile)
+            if images:
+                base,extra,offset=images
+                rect=base.get_rect(center=(sx,sy))
+                er=extra.get_rect(topleft=(rect.x+offset[0],rect.y+offset[1])) if extra is not None else None
+                bounds=rect.union(er) if er is not None else rect
+                if not viewport.colliderect(bounds):continue
+                records.append((cell,tile,rect,er,bounds,(base,extra,offset),sx,sy))
+            else:
+                # Polygon points include both ends, unlike a half-open rect.
+                bounds=pygame.Rect(math.floor(sx)-31,math.floor(sy)-16,63,33)
+                if not viewport.colliderect(pygame.Rect(sx-30,sy-15,60,30)):continue
+                records.append((cell,tile,None,None,bounds,None,sx,sy))
+        return tuple(records)
+
     def draw_terrain(self, surface, visibility=None):
         if self.tiles is None:
             return self._draw_terrain(surface,visibility)
-        # Terrain is static: rebuild only if camera, viewport or fog changes.
-        if visibility is None:
-            fog_key=None
+        viewport=surface.get_rect()
+        # Exact offsets and environment are required to reuse projected records.
+        # Include tile identity so attaching a different map never reuses its art.
+        view=(surface.get_size(),self.offset_x,self.offset_y,self.soft_shroud,self.environment,id(self.tiles),id(self.atlas),visibility is not None)
+        new_view=view!=self._terrain_view or self._raw_terrain is None
+        if new_view:
+            self._record_tints.clear()
+            self._terrain_records=self._terrain_view_records(viewport)
+            self._terrain_record_map={r[0]:r for r in self._terrain_records}
+        cells=self._terrain_record_map.keys()
+        fog=None if visibility is None else (frozenset(c for c in cells if c in visibility.visible),
+                                             frozenset(c for c in cells if c in visibility.explored or c in visibility.visible))
+        key=(view,fog)
+        if not new_view and key==self._terrain_cache_key:
+            self.terrain_stats['hits']+=1
+            surface.blit(self._terrain_cache,(0,0));return
+        old_fog=self._terrain_cache_key[1] if self._terrain_cache_key is not None and not new_view else None
+        soft=self.soft_shroud and visibility is not None
+        changed=None
+        known_changed=True
+        if old_fog is not None and fog is not None:
+            changed=(old_fog[0]^fog[0])|(old_fog[1]^fog[1])
+            known_changed=old_fog[1]!=fog[1]
+        self._terrain_view=view
+        dirty=viewport
+        if not new_view and changed:
+            # Any changed clipped sprite (including cliff extensions) is erased
+            # and all intersecting sprites replayed in the original draw order.
+            rects=[self._terrain_record_map[c][4].clip(viewport) for c in changed if c in self._terrain_record_map]
+            if rects:
+                dirty=rects[0].unionall(rects[1:]).clip(viewport)
+            if (dirty.width*dirty.height>viewport.width*viewport.height*.55
+                    or any(r[5] is None and dirty.colliderect(r[4]) for r in self._terrain_records)):
+                dirty=viewport
+        paint_color=not soft or known_changed or new_view
+        if not paint_color:self.terrain_stats['lighting_only']+=1
+        if new_view or dirty==viewport:
+            if paint_color:self._raw_terrain=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
+            self._raw_lighting=pygame.Surface(surface.get_size()) if soft else None
+            if self._raw_lighting is not None:self._raw_lighting.fill((72,72,72))
+            self.terrain_stats['full']+=1
         else:
-            # Changes outside the conservative art candidate region cannot
-            # change a pixel of this viewport. Detection-only changes do
-            # not affect terrain either. Include candidate art extents.
-            self._visible_cells(surface.get_rect())
-            cells=self._visible_cache_set
-            fog_key=(frozenset(cells.intersection(visibility.visible)),
-                     frozenset(cells.intersection(visibility.explored)))
-        # Use the exact projection offsets: rounding a cache key while drawing with
-        # fractional coordinates can shift sprites relative to the cached terrain.
-        key=(surface.get_size(),self.offset_x,self.offset_y,fog_key,self.soft_shroud,self.environment)
-        if key!=self._terrain_cache_key:
-            layer=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
-            lighting=None
-            if self.soft_shroud and visibility is not None:
-                lighting=pygame.Surface(surface.get_size())
-                lighting.fill((72,72,72))
-            self._draw_terrain(layer,visibility,lighting)
-            if lighting is not None:
-                from game.world.shroud import feather_known, feather_visibility
-                feather_visibility(layer,lighting)
-                feather_known(layer)
+            if paint_color:self._raw_terrain.fill((0,0,0,0),dirty)
+            if self._raw_lighting is not None:self._raw_lighting.fill((72,72,72),dirty)
+            self.terrain_stats['partial']+=1
+        self.terrain_stats['dirty_pixels']+=dirty.width*dirty.height
+        layer=self._raw_terrain;lighting=self._raw_lighting
+        layer.set_clip(dirty)
+        if lighting is not None:lighting.set_clip(dirty)
+        try:self._draw_terrain(layer,visibility,lighting,records=self._terrain_records,paint_color=paint_color)
+        finally:
+            layer.set_clip(None)
+            if lighting is not None:lighting.set_clip(None)
+        if soft:
+            from game.world.shroud import known_mask,feather_known,feather_visibility
+            # Coverage depends on revealed art, not current brightness. Keep
+            # the exact full-viewport smoothscale filter (no seam approximation).
+            if new_view or known_changed or self._known_mask is None:
+                self._known_mask=known_mask(layer)
+                self.terrain_stats['known_mask_builds']+=1
+            final=layer.copy()
+            feather_visibility(final,lighting)
+            feather_known(final,mask=self._known_mask)
+            self._terrain_cache=final
+        else:
+            self._known_mask=None
             self._terrain_cache=layer
-            self._terrain_cache_key=key
+        self._terrain_cache_key=key
         surface.blit(self._terrain_cache,(0,0))
 
-    def _draw_terrain(self, surface, visibility=None, lighting=None):
+    def _draw_records(self,surface,visibility,lighting,records,paint_color=True):
+        clip=surface.get_clip()
+        for cell,tile,rect,er,bounds,images,sx,sy in records:
+            if not clip.colliderect(bounds):continue
+            if visibility is not None and cell not in visibility.visible and cell not in visibility.explored:continue
+            dim=visibility is not None and cell not in visibility.visible
+            if images is None:
+                # Original diagnostic tile polygon, with identical coordinates.
+                points=[(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)]
+                if paint_color:
+                    pygame.draw.polygon(surface,(75,50,80),points)
+                    pygame.draw.polygon(surface,(135,95,145),points,1)
+                if lighting is not None:pygame.draw.polygon(lighting,(72,72,72) if dim else (255,255,255),points)
+                continue
+            x,y=cell
+            base,extra,offset=images
+            if lighting is not None:
+                light_key=(tile.index,tile.subtile,dim)
+                if light_key not in self._light_tiles:
+                    from game.world.shroud import light_sprite
+                    value=72 if dim else 255
+                    # Exact silhouette: tint never modifies alpha.
+                    self._light_tiles[light_key]=(light_sprite(base,value),light_sprite(extra,value))
+                light_base,light_extra=self._light_tiles[light_key]
+            if paint_color:
+                if cell not in self._record_tints:
+                    factors=self.light_factors(x,y)
+                    self._record_tints[cell]=(self.environment_cache.tint(base,factors),self.environment_cache.tint(extra,factors),factors)
+                base,extra,factors=self._record_tints[cell]
+                if dim and lighting is None:
+                    key=(tile.index,tile.subtile,factors)
+                    if key not in self._dim_tiles:
+                        def shade(image):
+                            if image is None:return None
+                            image=image.copy();image.fill((72,72,72),special_flags=pygame.BLEND_RGB_MULT);return image
+                        self._dim_tiles[key]=(shade(base),shade(extra),offset)
+                    base,extra,offset=self._dim_tiles[key]
+            if clip.colliderect(rect):
+                if paint_color:surface.blit(base,rect)
+                if lighting is not None:lighting.blit(light_base,rect)
+            if er is not None and clip.colliderect(er):
+                if paint_color:surface.blit(extra,er)
+                if lighting is not None:lighting.blit(light_extra,er)
+
+    def _draw_terrain(self, surface, visibility=None, lighting=None, records=None,paint_color=True):
+        if records is not None:return self._draw_records(surface,visibility,lighting,records,paint_color)
         viewport = surface.get_rect()
         cells=self._visible_cells(viewport)
         if visibility is not None:

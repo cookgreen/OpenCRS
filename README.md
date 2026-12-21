@@ -9,10 +9,10 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-2.5%2B-408A48)](https://www.pygame.org/)
-[![Development](https://img.shields.io/badge/development-RB14--V.72%20Alpha-BF573D)](README_RB13.md)
-[![CI](https://github.com/cookgreen/ChronoStorm/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/ChronoStorm/actions)
+[![Development](https://img.shields.io/badge/development-RB16%20Alpha-BF573D)](docs/rb15-rb16.md)
+[![CI](https://github.com/cookgreen/OpenCRS/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/OpenCRS/actions)
 
-[**Windows player builds**](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml) · [**Playtest guide**](#quick-start) · [**Development videos**](https://www.youtube.com/@ckgndodocat) · [**Report a bug**](https://github.com/cookgreen/ChronoStorm/issues/new) · [简体中文](README.zh-CN.md)
+[**Windows player builds**](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml) · [**Playtest guide**](#quick-start) · [**Development videos**](https://www.youtube.com/@ckgndodocat) · [**Report a bug**](https://github.com/cookgreen/OpenCRS/issues/new) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -26,6 +26,15 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 
 **You can already load a real RA2 map, build a base, harvest ore, produce units, fight an AI opponent, save your progress and reach a victory or defeat screen.** The Windows Alpha is intended for playtesters and contributors, not as a drop-in replacement for the original game.
 
+## RB15 & RB16 — faster rendering and more persistent battles
+
+- Exact dirty-region terrain rebuilding; reuse revealed coverage and base color when only fog brightness changes.
+- F3 diagnostics include frame-time p95; F6 exports a local performance report in `logs/OpenCRS-performance.json`.
+- AI scouts remembered enemy structures without reading hidden enemy locations.
+- Retail checkpoint V3 preserves engineer capture orders, passive-income timers and AI contacts; older V1/V2 formats remain readable.
+
+[Technical validation and limitations](docs/rb15-rb16.md).
+
 ## RB13 — from resource reader to playable RTS foundation
 
 | Play the game | Explore the engine |
@@ -38,7 +47,7 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 
 **RB13 validation highlights** (reported development acceptance, not full compatibility):
 
-- 474 automated tests passed in the consolidation pass; [the corresponding GitHub CI run succeeded](https://github.com/cookgreen/ChronoStorm/actions/runs/47625280402).
+- 474 automated tests passed in the consolidation pass; [the corresponding GitHub CI run succeeded](https://github.com/cookgreen/OpenCRS/actions/runs/47625280402).
 - 97 original RA2 multiplayer map catalog records were discovered, including mode variants; 17 original UI elements were loaded in the frontend acceptance.
 - A complete original-map AI-versus-AI match reached natural victory after **8:08 of simulated battle time**.
 - Retail checkpoint tests resumed ongoing production, movement, harvesting and combat after restarting the engine.
@@ -48,7 +57,7 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 
 ## Quick start
 
-Download the latest successful **OpenCRS-RB14-V72-Windows-x64** portable player from the [Windows build page](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
+Download the latest successful **OpenCRS-RB16-Windows-x64** portable player from the [Windows build page](https://github.com/cookgreen/OpenCRS/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
 
 **Step 1 — Extract** the full archive to a writable folder. Keep the included files and directories together.
 
@@ -87,7 +96,7 @@ RB14-V.72 is the current development milestone. Earlier RB13 acceptance results 
 
 The 97 catalog records are not 97 fully playtested maps. Some map resource dependencies remain unresolved. A 30-minute real-time soak and a complete human playthrough have not yet been verified. Exact VXL/VPL lighting, full bridge repair behavior and native game-mode fidelity remain open.
 
-[Development history](docs/development-history.md) · [Latest technical progress](docs/rb13-integration-performance.md) · [All commits](https://github.com/cookgreen/ChronoStorm/commits/main/)
+[Development history](docs/development-history.md) · [Latest technical progress](docs/rb13-integration-performance.md) · [All commits](https://github.com/cookgreen/OpenCRS/commits/main/)
 
 ## Help build OpenCRS
 
@@ -101,7 +110,7 @@ When reporting a bug, include:
 
 Do not attach original MIX files, extracted artwork or audio. If you like the project, a GitHub star helps other RTS fans discover it.
 
-[Open an issue](https://github.com/cookgreen/ChronoStorm/issues/new) · [Browse issues](https://github.com/cookgreen/ChronoStorm/issues) · [Watch development videos](https://www.youtube.com/@ckgndodocat)
+[Open an issue](https://github.com/cookgreen/OpenCRS/issues/new) · [Browse issues](https://github.com/cookgreen/OpenCRS/issues) · [Watch development videos](https://www.youtube.com/@ckgndodocat)
 
 ### For developers
 

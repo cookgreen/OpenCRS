@@ -16,8 +16,8 @@ from game.world.skirmish_state import save
 from game.world.combat import hostile
 from game.world.campaign import CampaignSession
 
-VERSION = 2
-SUPPORTED_VERSIONS = (1,2)
+VERSION = 3
+SUPPORTED_VERSIONS = (1,2,3)
 LIMIT = 32_000_000
 UNIT_NUMBERS = ('cooldown','chase_retry','wait_time','fire_time','animation_time',
                 'voxel_time','hull_heading','turret_heading','barrel_elevation',
@@ -139,6 +139,7 @@ def snapshot(engine):
                     pos=(u.grid_x,u.grid_y),path=list(u.movement.path),direction=u.movement.direction,
                     bridge_mode=u.movement.bridge_mode,
                     heading=u.movement.heading,goal=u.goal,target=ids.get(id(u.attack_target)),
+                    capture=ids.get(id(u.capture_target)) if getattr(u,'capture_target',None) is not None and w.valid_capture_target(u,u.capture_target) else None,
                     selected=u.selected,facing=u.facing,frame=u.current_frame,prone=u.prone,
                     animation_state=u.animation_state,map_facing=u.map_facing,
                     map_subcell=u.map_subcell,cargo=getattr(u,'cargo',0),
@@ -150,11 +151,11 @@ def snapshot(engine):
                         cell=(b.grid_x,b.grid_y),constructing=b.is_constructing,
                         construction=b.construction_elapsed,animation=b.animation_time,
                         times=b.animation_times,frame=b.current_frame,producing=b.producing,
-                    powered=b.house_powered,tracks=[
+                    powered=b.house_powered,cash_elapsed=getattr(b,'cash_elapsed',0.0),tracks=[
                         'normal' if last is track else 'damaged' if last is not None and last is track.damaged else None
                         for last,track in zip(b._last_tracks,b.animation_layers)]) for b in buildings],
         ore=[[x,y,n] for (x,y),n in sorted(e.ore.items())],
-        ai=[dict(owner=a.house.name,elapsed=a.elapsed,raiding=a.raiding,scout=a.scout_cursor)
+        ai=[dict(owner=a.house.name,elapsed=a.elapsed,raiding=a.raiding,scout=a.scout_cursor,contacts=sorted(a.contacts))
             for a in engine.ai],
         transport=dict(docks=refs(e.transport.reservations),ore=refs(e.transport.ore_reservations)),
         pending=[ids[id(b)] for _,b in e.pending_harvesters.values() if id(b) in ids],
@@ -193,7 +194,7 @@ def restore(engine,data):
                 or isinstance(v,str) and v.casefold() in ('neutral','special'),'Unknown owner')
         return v
     # Restore span state before validating any unit paths or layer reservations.
-    broken_rows=data['bridge_broken'] if data['version']==2 else []
+    broken_rows=data['bridge_broken'] if data['version']>=2 else []
     broken=[cell(c) for c in broken_rows]
     require(len(set(broken))==len(broken) and set(broken)<=set(w.map.bridges.span_by_cell.values()),
             'Invalid broken bridge identifiers')
@@ -219,6 +220,8 @@ def restore(engine,data):
         require(not b.is_constructing or b.buildup_duration>0 and b.construction_elapsed<b.buildup_duration,
                 'Invalid buildup')
         b.animation_time=number(row['animation'])
+        if data['version']>=3:
+            b.cash_elapsed=number(row['cash_elapsed'],0,getattr(b,'cash_delay',0))
         require(len(row['times'])==len(b.animation_layers),'Changed animation layers')
         b.animation_times=[number(t) for t in row['times']]
         b.current_frame=integer(row['frame'])
@@ -235,7 +238,7 @@ def restore(engine,data):
         u=e.create_unit(row['type'],*start); u.owner=owner(row['owner'])
         u.health=number(row['health'],1,u.max_health)
         m=u.movement
-        mode=row['bridge_mode'] if data['version']==2 else 'auto'
+        mode=row['bridge_mode'] if data['version']>=2 else 'auto'
         require(mode in ('auto','ground','deck'),'Invalid bridge mode')
         require(mode=='auto' or w.map.bridge_mode(u,mode)==mode,'Incompatible bridge mode')
         m.bridge_mode=mode
@@ -291,6 +294,10 @@ def restore(engine,data):
             a=actor(row['target'])
             require(hostile(u,a,w.allies),'Invalid attack target')
             u.attack_target=a
+        if data['version']>=3 and row['capture'] is not None:
+            a=building(row['capture'])
+            require(row['target'] is None and w.valid_capture_target(u,a),'Invalid capture target')
+            u.capture_target=a
     e.sync()
     for k,row in data['houses'].items():
         h=e.houses[k]
@@ -317,6 +324,10 @@ def restore(engine,data):
         require(row['owner']==a.house.name,'AI owner mismatch')
         a.elapsed=number(row['elapsed'],0,1);a.raiding=boolean(row['raiding'])
         a.scout_cursor=integer(row['scout'])
+        contacts=row['contacts'] if data['version']>=3 else []
+        require(len(contacts)<=256,'Too many AI contacts')
+        a.contacts={cell(c) for c in contacts}
+        require(len(a.contacts)==len(contacts),'Duplicate AI contacts')
     def reservations(rows):
         result={}
         for c,i in rows:
